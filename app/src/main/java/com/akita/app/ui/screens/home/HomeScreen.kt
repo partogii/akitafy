@@ -189,6 +189,27 @@ fun HomeScreen(
             }
         }
 
+        state.genreSections.forEach { section ->
+            item {
+                Spacer(Modifier.height(12.dp))
+                SectionHeader(title = section.genre)
+            }
+            item {
+                LazyRow(
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(section.songs, key = { "genre-${section.genre}-${it.id}" }) { song ->
+                        SongCard(
+                            song = song,
+                            onClick = { onPlaySong(song, section.songs) },
+                            onLongClick = { actionsSong = song },
+                        )
+                    }
+                }
+            }
+        }
+
         if (state.trending.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(12.dp))

@@ -26,6 +26,29 @@ class LastFmClient @Inject constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    suspend fun trackTags(
+        artist: String,
+        track: String,
+        apiKey: String,
+    ): List<String> = withContext(Dispatchers.IO) {
+        if (artist.isBlank() || track.isBlank() || apiKey.isBlank()) return@withContext emptyList()
+        val response = runCatching {
+            request("track.getInfo", apiKey, artist, track, limit = 1)
+        }.getOrNull() ?: return@withContext emptyList()
+        response.track?.toptags?.tags.orEmpty().mapNotNull { it.name?.trim()?.takeIf { value -> value.isNotBlank() } }
+    }
+
+    suspend fun artistTags(
+        artist: String,
+        apiKey: String,
+    ): List<String> = withContext(Dispatchers.IO) {
+        if (artist.isBlank() || apiKey.isBlank()) return@withContext emptyList()
+        val response = runCatching {
+            request("artist.getInfo", apiKey, artist, track = null, limit = 1)
+        }.getOrNull() ?: return@withContext emptyList()
+        response.artistInfo?.tags?.tags.orEmpty().mapNotNull { it.name?.trim()?.takeIf { value -> value.isNotBlank() } }
+    }
+
     suspend fun recommendations(
         artist: String,
         track: String,
@@ -100,10 +123,36 @@ class LastFmClient @Inject constructor(
         val message: String? = null,
         val similartracks: SimilarTracks? = null,
         val similarartists: SimilarArtists? = null,
+        val track: TrackInfo? = null,
+        val artist: ArtistInfo? = null,
     ) {
         val similarTracks get() = similartracks
         val similarArtists get() = similarartists
+        val trackInfo get() = track
+        val artistInfo get() = artist
     }
+
+    @Serializable
+    private data class TrackInfo(
+        val toptags: TagList? = null,
+    )
+
+    @Serializable
+    private data class ArtistInfo(
+        val tags: TagList? = null,
+    )
+
+    @Serializable
+    private data class TagList(
+        val tag: List<Tag> = emptyList(),
+    ) {
+        val tags get() = tag
+    }
+
+    @Serializable
+    private data class Tag(
+        val name: String? = null,
+    )
 
     @Serializable
     private data class SimilarTracks(

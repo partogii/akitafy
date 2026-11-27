@@ -190,6 +190,12 @@ class NewPipeMusicSource @Inject constructor(
     private fun isWebmStream(stream: NpAudioStream): Boolean =
         stream.format?.mimeType?.contains("webm", ignoreCase = true) == true
 
+    override suspend fun videoTags(videoId: String): List<String> = io {
+        runCatching {
+            service.getStreamExtractor(watchUrl(videoId)).also { it.fetchPage() }.tags
+        }.getOrDefault(emptyList())
+    }
+
     override suspend fun resolveVideoStream(videoId: String, quality: AudioQuality): AudioStream = io {
         val extractor = try {
             service.getStreamExtractor(watchUrl(videoId)).also { it.fetchPage() }

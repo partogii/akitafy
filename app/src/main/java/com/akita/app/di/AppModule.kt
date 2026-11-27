@@ -7,12 +7,15 @@ import com.akita.app.data.local.AkitaDatabase
 import com.akita.app.data.local.DownloadDao
 import com.akita.app.data.local.HistoryDao
 import com.akita.app.data.local.LikedDao
+import com.akita.app.data.local.DiscoveryDao
 import com.akita.app.data.local.LyricsDao
 import com.akita.app.data.local.PlaylistDao
 import com.akita.app.data.local.QueueDao
 import com.akita.app.data.local.SongDao
+import com.akita.app.data.repository.GenreRepositoryImpl
 import com.akita.app.data.repository.LibraryRepositoryImpl
 import com.akita.app.data.repository.SettingsRepositoryImpl
+import com.akita.app.domain.repository.GenreRepository
 import com.akita.app.domain.repository.LibraryRepository
 import com.akita.app.domain.repository.SettingsRepository
 import dagger.Binds
@@ -33,13 +36,14 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AkitaDatabase =
         Room.databaseBuilder(context, AkitaDatabase::class.java, AkitaDatabase.NAME)
-            .addMigrations(AkitaDatabase.MIGRATION_1_2, AkitaDatabase.MIGRATION_2_3)
+            .addMigrations(AkitaDatabase.MIGRATION_1_2, AkitaDatabase.MIGRATION_2_3, AkitaDatabase.MIGRATION_3_4)
             .build()
 
     @Provides fun provideSongDao(db: AkitaDatabase): SongDao = db.songDao()
     @Provides fun provideLikedDao(db: AkitaDatabase): LikedDao = db.likedDao()
     @Provides fun providePlaylistDao(db: AkitaDatabase): PlaylistDao = db.playlistDao()
     @Provides fun provideHistoryDao(db: AkitaDatabase): HistoryDao = db.historyDao()
+    @Provides fun provideDiscoveryDao(db: AkitaDatabase): DiscoveryDao = db.discoveryDao()
     @Provides fun provideLyricsDao(db: AkitaDatabase): LyricsDao = db.lyricsDao()
     @Provides fun provideDownloadDao(db: AkitaDatabase): DownloadDao = db.downloadDao()
     @Provides fun provideQueueDao(db: AkitaDatabase): QueueDao = db.queueDao()
@@ -80,6 +84,10 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindLibraryRepository(impl: LibraryRepositoryImpl): LibraryRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindGenreRepository(impl: GenreRepositoryImpl): GenreRepository
 
     @Binds
     @Singleton

@@ -18,6 +18,12 @@ interface MusicRepository {
     suspend fun relatedSongs(videoId: String, limit: Int = 20): List<Song>
     suspend fun recommendationsFor(seed: Song, limit: Int = 20): List<Song>
 
+    /** Resolves a normalized genre for the song, or null when no genre is known. */
+    suspend fun genreFor(song: Song): String?
+
+    /** Returns 10-15 audio songs for the given genre. */
+    suspend fun songsForGenre(genre: String, limit: Int = 15): List<Song>
+
     /** Last.fm similar tracks resolved to playable songs. Empty when no key is configured. */
     suspend fun lastFmSimilarSongs(seed: Song, limit: Int = 20): List<Song>
 

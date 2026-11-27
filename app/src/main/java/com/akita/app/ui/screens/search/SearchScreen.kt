@@ -1,7 +1,9 @@
 package com.akita.app.ui.screens.search
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -418,6 +420,7 @@ private fun PlaylistResultRow(playlist: PlaylistSummary, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryAndEmpty(
     history: List<String>,
@@ -454,7 +457,10 @@ private fun HistoryAndEmpty(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSearch(query) }
+                    .combinedClickable(
+                        onClick = { onSearch(query) },
+                        onLongClick = { onDelete(query) },
+                    )
                     .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

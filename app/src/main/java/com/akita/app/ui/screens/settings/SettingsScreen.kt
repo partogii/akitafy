@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
@@ -88,6 +89,7 @@ fun SettingsScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
     var showReverbDialog by remember { mutableStateOf(false) }
+    var showClearSearchHistoryDialog by remember { mutableStateOf(false) }
     var showEqualizerDialog by remember { mutableStateOf(false) }
     var profileName by remember { mutableStateOf(settings.displayName) }
     LaunchedEffect(settings.displayName) { profileName = settings.displayName }
@@ -344,6 +346,16 @@ fun SettingsScreen(
             )
         }
 
+        item { SectionHeader("History") }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.History,
+                title = "Clear search history",
+                subtitle = "Remove recent search suggestions",
+                onClick = { showClearSearchHistoryDialog = true },
+            )
+        }
+
         item { SectionHeader("Backup") }
         item {
             SettingRow(
@@ -484,6 +496,23 @@ fun SettingsScreen(
             onSelect = { preset ->
                 viewModel.setEqualizerPreset(preset)
                 showEqualizerDialog = false
+            },
+        )
+    }
+
+    if (showClearSearchHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearSearchHistoryDialog = false },
+            title = { Text("Clear search history?") },
+            text = { Text("This removes all saved search queries.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.clearSearchHistory()
+                    showClearSearchHistoryDialog = false
+                }) { Text("Clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearSearchHistoryDialog = false }) { Text("Cancel") }
             },
         )
     }

@@ -6,6 +6,8 @@ import com.akita.app.data.local.entity.LikedSongEntity
 import com.akita.app.data.local.entity.PlaylistEntity
 import com.akita.app.data.local.entity.PlaylistItemEntity
 import com.akita.app.data.local.entity.RecentPlayEntity
+import com.akita.app.data.local.DiscoveryDao
+import com.akita.app.data.local.entity.PlayEventEntity
 import com.akita.app.data.local.entity.SearchHistoryEntity
 import com.akita.app.data.local.toDomain
 import com.akita.app.data.local.toEntity
@@ -28,6 +30,7 @@ class LibraryRepositoryImpl @Inject constructor(
     private val likedDao = database.likedDao()
     private val playlistDao = database.playlistDao()
     private val historyDao = database.historyDao()
+    private val discoveryDao = database.discoveryDao()
 
     override fun observeLikedSongs(): Flow<List<Song>> =
         likedDao.observeLikedSongs().map { rows -> rows.map { it.toDomain() } }
@@ -127,6 +130,9 @@ class LibraryRepositoryImpl @Inject constructor(
         if (updated == 0) {
             historyDao.insertRecentlyPlayed(RecentPlayEntity(song.id, now, 1))
         }
+        // Keep a time-windowed play log so genre analysis can answer "last 30 days".
+        discoveryDao.insertPlayEvent(PlayEventEntity(songId = song.id, playedAt = now))
+        discoveryDao.prunePlayEvents(now - 30L * 24 * 60 * 60 * 1000)
     }
 
     override suspend fun clearRecentlyPlayed() = historyDao.clearRecentlyPlayed()

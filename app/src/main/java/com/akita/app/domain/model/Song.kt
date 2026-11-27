@@ -28,6 +28,12 @@ data class RecommendationSection(
     val songs: List<Song>,
 )
 
+data class GenreSection(
+    val genre: String,
+    val songs: List<Song>,
+    val playCount: Int = 0,
+)
+
 data class Playlist(
     val id: Long,
     val name: String,

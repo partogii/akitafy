@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.akita.app.core.userMessage
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.model.RecommendationSection
+import com.akita.app.domain.repository.GenreRepository
 import com.akita.app.domain.repository.LibraryRepository
 import com.akita.app.domain.repository.MusicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,11 +27,13 @@ data class HomeUiState(
     val madeForYou: List<Song> = emptyList(),
     val becauseYouListenedTo: RecommendationSection? = null,
     val trending: List<Song> = emptyList(),
+    val genreSections: List<com.akita.app.domain.model.GenreSection> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
 ) {
     val isEmpty: Boolean
-        get() = recentlyPlayed.isEmpty() && madeForYou.isEmpty() && trending.isEmpty() && !isLoading
+        get() = recentlyPlayed.isEmpty() && madeForYou.isEmpty() && trending.isEmpty() &&
+            genreSections.isEmpty() && !isLoading
 }
 
 private data class LoadState(val loading: Boolean = false, val error: String? = null)
@@ -45,12 +48,14 @@ private data class DiscoveryState(
 class HomeViewModel @Inject constructor(
     private val libraryRepository: LibraryRepository,
     private val musicRepository: MusicRepository,
+    private val genreRepository: GenreRepository,
 ) : ViewModel() {
 
     private val trending = MutableStateFlow<List<Song>>(emptyList())
     private val madeForYou = MutableStateFlow<List<Song>>(emptyList())
     private val becauseYouListenedTo = MutableStateFlow<RecommendationSection?>(null)
     private val load = MutableStateFlow(LoadState(loading = true))
+    private val genreSections = genreRepository.observeSections()
 
     private val libraryState = combine(
         libraryRepository.observeRecentlyPlayed(limit = 12),
@@ -69,13 +74,15 @@ class HomeViewModel @Inject constructor(
     val uiState: StateFlow<HomeUiState> = combine(
         libraryState,
         discoveryState,
-    ) { (recent, liked), discovery ->
+        genreSections,
+    ) { (recent, liked), discovery, genres ->
         HomeUiState(
             recentlyPlayed = recent,
             likedCount = liked,
             madeForYou = discovery.madeForYou,
             becauseYouListenedTo = discovery.becauseYouListenedTo,
             trending = discovery.trending,
+            genreSections = genres,
             isLoading = discovery.load.loading,
             error = discovery.load.error,
         )

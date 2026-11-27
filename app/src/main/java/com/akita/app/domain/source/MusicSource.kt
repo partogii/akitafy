@@ -31,6 +31,9 @@ interface MusicSource {
     /** Resolves the best audio-only stream for a download, preferring m4a then webm. */
     suspend fun resolveDownloadStream(videoId: String): AudioStream
 
+    /** Reads the raw video tags, used as a genre fallback when Last.fm is unavailable. */
+    suspend fun videoTags(videoId: String): List<String>
+
     /** Resolves a fresh, playable video+audio stream URL. */
     suspend fun resolveVideoStream(videoId: String, quality: AudioQuality): AudioStream
 

@@ -77,6 +77,8 @@ class YouTubeApiMusicSource @Inject constructor(
         throw AkitaException.Extraction("Downloads require NewPipeExtractor.")
     }
 
+    override suspend fun videoTags(videoId: String): List<String> = emptyList()
+
     override suspend fun resolveVideoStream(videoId: String, quality: AudioQuality): AudioStream {
         throw AkitaException.Unavailable("Video playback requires NewPipeExtractor.")
     }

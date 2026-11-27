@@ -7,6 +7,7 @@ import com.akita.app.domain.model.AppSettings
 import com.akita.app.domain.model.AudioQuality
 import com.akita.app.domain.model.ThemeMode
 import com.akita.app.domain.repository.BackupRepository
+import com.akita.app.domain.repository.LibraryRepository
 import com.akita.app.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import javax.inject.Inject
 class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val backupRepository: BackupRepository,
+    private val libraryRepository: LibraryRepository,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -67,6 +69,11 @@ class SettingsViewModel @Inject constructor(
 
     fun setPlaybackSpeed(speed: Float) =
         viewModelScope.launch { settingsRepository.setPlaybackSpeed(speed) }
+
+    fun clearSearchHistory() = viewModelScope.launch {
+        libraryRepository.clearSearchHistory()
+        _message.value = "Search history cleared."
+    }
 
     fun setDisplayName(name: String) =
         viewModelScope.launch { settingsRepository.setDisplayName(name) }

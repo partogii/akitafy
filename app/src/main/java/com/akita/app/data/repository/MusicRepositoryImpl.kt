@@ -10,6 +10,7 @@ import com.akita.app.domain.model.ImportedPlaylist
 import com.akita.app.domain.model.SearchPage
 import com.akita.app.domain.model.SearchTab
 import com.akita.app.domain.model.Song
+import com.akita.app.domain.util.GenreNormalizer
 import com.akita.app.domain.repository.MusicRepository
 import com.akita.app.domain.repository.SettingsRepository
 import com.akita.app.domain.source.SearchSession
@@ -69,6 +70,33 @@ class MusicRepositoryImpl @Inject constructor(
 
     override suspend fun relatedSongs(videoId: String, limit: Int): List<Song> {
         return newPipeSource.relatedSongs(videoId, limit)
+    }
+
+    override suspend fun genreFor(song: Song): String? {
+        val settings = settingsRepository.settings.first()
+        if (settings.lastFmApiKey.isNotBlank()) {
+            val tags = runCatching {
+                lastFmClient.trackTags(song.displayArtist, song.title, settings.lastFmApiKey)
+            }.getOrDefault(emptyList())
+            val chosen = GenreNormalizer.normalize(
+                if (tags.isNotEmpty()) tags else runCatching {
+                    lastFmClient.artistTags(song.displayArtist, settings.lastFmApiKey)
+                }.getOrDefault(emptyList()),
+            )
+            if (chosen != null) return chosen
+        }
+        val videoTags = runCatching { newPipeSource.videoTags(song.id) }.getOrDefault(emptyList())
+        return GenreNormalizer.normalize(videoTags)
+    }
+
+    override suspend fun songsForGenre(genre: String, limit: Int): List<Song> {
+        if (genre.isBlank()) return emptyList()
+        return runCatching {
+            newPipeSource.search("$genre music", SearchTab.SONGS).loadMore().songs
+                .filter { !it.isLive }
+                .distinctBy { it.id }
+                .take(limit)
+        }.getOrDefault(emptyList())
     }
 
     override suspend fun recommendationsFor(seed: Song, limit: Int): List<Song> {
