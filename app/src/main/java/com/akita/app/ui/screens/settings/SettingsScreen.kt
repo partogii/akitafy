@@ -1,0 +1,634 @@
+package com.akita.app.ui.screens.settings
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.NetworkCell
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil.compose.AsyncImage
+import com.akita.app.core.CoverStore
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import android.net.Uri
+import java.io.File
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.akita.app.BuildConfig
+import com.akita.app.domain.model.AppSettings
+import com.akita.app.domain.model.AudioQuality
+import com.akita.app.domain.model.ThemeMode
+import com.akita.app.ui.components.SectionHeader
+import com.akita.app.ui.player.PlayerViewModel
+
+private val equalizerPresets = listOf(
+    "Normal", "Classical", "Dance", "Flat", "Folk",
+    "Heavy Metal", "Hip Hop", "Jazz", "Pop", "Rock",
+)
+
+private val sleepOptions = listOf(0, 10, 15, 30, 45, 60, 90)
+
+@Composable
+fun SettingsScreen(
+    onOpenAbout: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+    playerViewModel: PlayerViewModel = hiltViewModel(),
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val message by viewModel.message.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showApiKeyDialog by remember { mutableStateOf(false) }
+    var showLastFmKeyDialog by remember { mutableStateOf(false) }
+    var qualityTarget by remember { mutableStateOf<QualityTarget?>(null) }
+    var showThemeDialog by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var showReverbDialog by remember { mutableStateOf(false) }
+    var showEqualizerDialog by remember { mutableStateOf(false) }
+    var profileName by remember { mutableStateOf(settings.displayName) }
+    LaunchedEffect(settings.displayName) { profileName = settings.displayName }
+
+    var pendingProfileUri by remember { mutableStateOf<android.net.Uri?>(null) }
+
+    val profilePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri ->
+        if (uri != null) pendingProfileUri = uri
+    }
+
+    if (pendingProfileUri != null) {
+        AlertDialog(
+            onDismissRequest = { pendingProfileUri = null },
+            title = { Text("Crop profile picture") },
+            text = {
+                AsyncImage(
+                    model = pendingProfileUri,
+                    contentDescription = "Preview",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(200.dp)
+                        .clip(CircleShape),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    CoverStore.cropAndSave(context, pendingProfileUri!!, "profile", true)?.let(viewModel::setProfilePicturePath)
+                    pendingProfileUri = null
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingProfileUri = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        val target = uri ?: return@rememberLauncherForActivityResult
+        viewModel.exportBackup { payload ->
+            runCatching {
+                context.contentResolver.openOutputStream(target)?.use { stream ->
+                    stream.write(payload.toByteArray())
+                }
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        val target = uri ?: return@rememberLauncherForActivityResult
+        val text = runCatching {
+            context.contentResolver.openInputStream(target)?.bufferedReader()?.use { it.readText() }
+        }.getOrNull()
+        if (text != null) viewModel.importBackup(text)
+    }
+
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 8.dp),
+            )
+        }
+
+        item { SectionHeader("Profile") }
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable {
+                            profilePicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (!settings.profilePicturePath.isNullOrBlank()) {
+                        AsyncImage(
+                            model = settings.profilePicturePath,
+                            contentDescription = "Profile picture",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(Icons.Rounded.Info, contentDescription = "Profile", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Spacer(Modifier.width(16.dp))
+                Column(Modifier.weight(1f)) {
+                    OutlinedTextField(
+                        value = profileName,
+                        onValueChange = {
+                            profileName = it
+                            viewModel.setDisplayName(it)
+                        },
+                        label = { Text("Display name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Tap avatar to change photo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item { SectionHeader("Music source") }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Key,
+                title = "YouTube API key",
+                subtitle = if (settings.hasApiKey) "Key saved on this device" else "Optional fallback search",
+                onClick = { showApiKeyDialog = true },
+            )
+        }
+        item {
+            SwitchRow(
+                title = "Use YouTube Data API for search",
+                subtitle = "Fallback only. Each search costs 100 of 10,000 daily quota units.",
+                checked = settings.useApiSearch && settings.hasApiKey,
+                enabled = settings.hasApiKey,
+                onCheckedChange = viewModel::setUseApiSearch,
+            )
+        }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Key,
+                title = "Last.fm API key",
+                subtitle = if (settings.hasLastFmApiKey) {
+                    "Used when related videos need a recommendation fallback"
+                } else {
+                    "Optional fallback for similar artists and tracks"
+                },
+                onClick = { showLastFmKeyDialog = true },
+            )
+        }
+
+        item { SectionHeader("Playback") }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.NetworkCell,
+                title = "Audio quality",
+                subtitle = settings.audioQuality.label,
+                onClick = { qualityTarget = QualityTarget.STREAM },
+            )
+        }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Download,
+                title = "Download quality",
+                subtitle = settings.downloadQuality.label,
+                onClick = { qualityTarget = QualityTarget.DOWNLOAD },
+            )
+        }
+        item {
+            SwitchRow(
+                title = "Download over Wi-Fi only",
+                subtitle = "Queue downloads when on mobile data",
+                checked = settings.downloadOverWifiOnly,
+                onCheckedChange = viewModel::setDownloadOverWifiOnly,
+            )
+        }
+        item {
+            SwitchRow(
+                title = "Offline mode",
+                subtitle = "Play downloaded songs only and skip network lookups",
+                checked = settings.offlineMode,
+                onCheckedChange = viewModel::setOfflineMode,
+            )
+        }
+
+        item { SectionHeader("Playback extras") }
+        item {
+            SwitchRow(
+                title = "Music Video",
+                subtitle = "Show Watch Video button on Now Playing",
+                checked = settings.musicVideoEnabled,
+                onCheckedChange = viewModel::setMusicVideoEnabled,
+            )
+        }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Bedtime,
+                title = "Sleep timer",
+                subtitle = "Pause playback after a set time",
+                onClick = { showSleepDialog = true },
+            )
+        }
+        item {
+            SwitchRow(
+                title = "Equalizer",
+                subtitle = "Android audio effect applied to playback",
+                checked = settings.equalizerEnabled,
+                onCheckedChange = viewModel::setEqualizerEnabled,
+            )
+        }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Equalizer,
+                title = "Equalizer preset",
+                subtitle = if (settings.equalizerEnabled) settings.equalizerPreset else "Enable the equalizer first",
+                onClick = { if (settings.equalizerEnabled) showEqualizerDialog = true },
+            )
+        }
+
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Info,
+                title = "Reverb",
+                subtitle = playerViewModel.state.collectAsStateWithLifecycle().value.reverbPreset,
+                onClick = { showReverbDialog = true },
+            )
+        }
+        item {
+            Text(
+                text = "Best experienced with headphones.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Info,
+                title = "Reverb",
+                subtitle = playerViewModel.state.collectAsStateWithLifecycle().value.reverbPreset,
+                onClick = { showReverbDialog = true },
+            )
+        }
+        item {
+            Text(
+                text = "Best experienced with headphones.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        }
+
+        item { SectionHeader("Backup") }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.FileUpload,
+                title = "Export library",
+                subtitle = "Save playlists and liked songs as JSON",
+                onClick = { exportLauncher.launch("akita-backup.json") },
+            )
+        }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.FileDownload,
+                title = "Restore library",
+                subtitle = "Merge an Akita JSON backup into this library",
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
+            )
+        }
+
+        item { SectionHeader("Appearance") }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Equalizer,
+                title = "Theme",
+                subtitle = settings.themeMode.label,
+                onClick = { showThemeDialog = true },
+            )
+        }
+
+        item { SectionHeader("About") }
+        item {
+            SettingRow(
+                icon = Icons.Rounded.Info,
+                title = "About Akita",
+                subtitle = "Version ${BuildConfig.VERSION_NAME} · legal notice",
+                onClick = onOpenAbout,
+            )
+        }
+        item {
+            Text(
+                text = "Akita is a personal project. Catalog and audio come from YouTube.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    if (showApiKeyDialog) {
+        ApiKeyDialog(
+            title = "YouTube Data API key",
+            description = "Stored privately on this device. Without a key, Akita uses NewPipeExtractor, " +
+                "which needs no key at all.",
+            currentKey = settings.apiKey,
+            onDismiss = { showApiKeyDialog = false },
+            onSave = {
+                viewModel.setApiKey(it)
+                showApiKeyDialog = false
+            },
+        )
+    }
+    if (showLastFmKeyDialog) {
+        ApiKeyDialog(
+            title = "Last.fm API key",
+            description = "Stored privately on this device. It is used only when NewPipe related videos " +
+                "do not provide enough recommendations.",
+            currentKey = settings.lastFmApiKey,
+            onDismiss = { showLastFmKeyDialog = false },
+            onSave = {
+                viewModel.setLastFmApiKey(it)
+                showLastFmKeyDialog = false
+            },
+        )
+    }
+
+    qualityTarget?.let { target ->
+        ChoiceDialog(
+            title = if (target == QualityTarget.STREAM) "Audio quality" else "Download quality",
+            options = AudioQuality.entries.map { it.name to "${it.label}: ${it.description}" },
+            selected = if (target == QualityTarget.STREAM) settings.audioQuality.name else settings.downloadQuality.name,
+            onDismiss = { qualityTarget = null },
+            onSelect = { name ->
+                val quality = AudioQuality.fromName(name)
+                if (target == QualityTarget.STREAM) viewModel.setAudioQuality(quality)
+                else viewModel.setDownloadQuality(quality)
+                qualityTarget = null
+            },
+        )
+    }
+
+    if (showThemeDialog) {
+        ChoiceDialog(
+            title = "Theme",
+            options = ThemeMode.entries.map { it.name to it.label },
+            selected = settings.themeMode.name,
+            onDismiss = { showThemeDialog = false },
+            onSelect = {
+                viewModel.setThemeMode(ThemeMode.entries.first { mode -> mode.name == it })
+                showThemeDialog = false
+            },
+        )
+    }
+
+    if (showSleepDialog) {
+        ChoiceDialog(
+            title = "Sleep timer",
+            options = sleepOptions.map { minutes ->
+                minutes.toString() to if (minutes == 0) "Off" else "$minutes minutes"
+            },
+            selected = "0",
+            onDismiss = { showSleepDialog = false },
+            onSelect = { value ->
+                playerViewModel.setSleepTimer(value.toIntOrNull() ?: 0)
+                showSleepDialog = false
+            },
+        )
+    }
+
+    if (showReverbDialog) {
+        ChoiceDialog(
+            title = "Reverb",
+            options = listOf("Off" to "Off", "Room" to "Room", "Hall" to "Hall"),
+            selected = playerViewModel.state.collectAsStateWithLifecycle().value.reverbPreset,
+            onDismiss = { showReverbDialog = false },
+            onSelect = { preset ->
+                playerViewModel.setReverbPreset(preset)
+                showReverbDialog = false
+            },
+        )
+    }
+
+    if (showEqualizerDialog) {
+        ChoiceDialog(
+            title = "Equalizer preset",
+            options = equalizerPresets.map { it to it },
+            selected = settings.equalizerPreset,
+            onDismiss = { showEqualizerDialog = false },
+            onSelect = { preset ->
+                viewModel.setEqualizerPreset(preset)
+                showEqualizerDialog = false
+            },
+        )
+    }
+
+    message?.let { text ->
+        AlertDialog(
+            onDismissRequest = viewModel::consumeMessage,
+            title = { Text("Library backup") },
+            text = { Text(text) },
+            confirmButton = {
+                TextButton(onClick = viewModel::consumeMessage) { Text("OK") }
+            },
+        )
+    }
+}
+
+private enum class QualityTarget { STREAM, DOWNLOAD }
+
+@Composable
+private fun SettingRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+    }
+}
+
+@Composable
+private fun ApiKeyDialog(
+    title: String,
+    description: String,
+    currentKey: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var key by remember { mutableStateOf(currentKey) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = { key = it },
+                    label = { Text("API key") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(key.trim()) }) { Text("Save") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun ChoiceDialog(
+    title: String,
+    options: List<Pair<String, String>>,
+    selected: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                options.forEach { (value, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(value) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = value == selected, onClick = { onSelect(value) })
+                        Spacer(Modifier.width(4.dp))
+                        Text(label, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        },
+    )
+}

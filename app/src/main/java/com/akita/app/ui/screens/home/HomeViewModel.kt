@@ -1,0 +1,132 @@
+package com.akita.app.ui.screens.home
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.akita.app.core.userMessage
+import com.akita.app.domain.model.Song
+import com.akita.app.domain.model.RecommendationSection
+import com.akita.app.domain.repository.LibraryRepository
+import com.akita.app.domain.repository.MusicRepository
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class HomeUiState(
+    val recentlyPlayed: List<Song> = emptyList(),
+    val likedCount: Int = 0,
+    val madeForYou: List<Song> = emptyList(),
+    val becauseYouListenedTo: RecommendationSection? = null,
+    val trending: List<Song> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+) {
+    val isEmpty: Boolean
+        get() = recentlyPlayed.isEmpty() && madeForYou.isEmpty() && trending.isEmpty() && !isLoading
+}
+
+private data class LoadState(val loading: Boolean = false, val error: String? = null)
+private data class DiscoveryState(
+    val trending: List<Song>,
+    val madeForYou: List<Song>,
+    val becauseYouListenedTo: RecommendationSection?,
+    val load: LoadState,
+)
+
+@HiltViewModel
+class HomeViewModel @Inject constructor(
+    private val libraryRepository: LibraryRepository,
+    private val musicRepository: MusicRepository,
+) : ViewModel() {
+
+    private val trending = MutableStateFlow<List<Song>>(emptyList())
+    private val madeForYou = MutableStateFlow<List<Song>>(emptyList())
+    private val becauseYouListenedTo = MutableStateFlow<RecommendationSection?>(null)
+    private val load = MutableStateFlow(LoadState(loading = true))
+
+    private val libraryState = combine(
+        libraryRepository.observeRecentlyPlayed(limit = 12),
+        libraryRepository.observeLikedCount(),
+    ) { recent, liked -> recent to liked }
+
+    private val discoveryState = combine(
+        trending,
+        madeForYou,
+        becauseYouListenedTo,
+        load,
+    ) { trendingSongs, forYou, because, loadState ->
+        DiscoveryState(trendingSongs, forYou, because, loadState)
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        libraryState,
+        discoveryState,
+    ) { (recent, liked), discovery ->
+        HomeUiState(
+            recentlyPlayed = recent,
+            likedCount = liked,
+            madeForYou = discovery.madeForYou,
+            becauseYouListenedTo = discovery.becauseYouListenedTo,
+            trending = discovery.trending,
+            isLoading = discovery.load.loading,
+            error = discovery.load.error,
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState(isLoading = true))
+
+    init {
+        refresh()
+        observeSeeds()
+    }
+
+    fun refresh() {
+        viewModelScope.launch {
+            load.update { it.copy(loading = true, error = null) }
+            runCatching { musicRepository.trending(limit = 24) }
+                .onSuccess { songs ->
+                    trending.value = songs
+                    load.update { it.copy(loading = false, error = null) }
+                }
+                .onFailure { error ->
+                    load.update { it.copy(loading = false, error = error.userMessage()) }
+                }
+        }
+    }
+
+    /** Uses recent and liked songs as seeds, preferring NewPipe related videos then Last.fm. */
+    private fun observeSeeds() {
+        viewModelScope.launch {
+            combine(
+                libraryRepository.observeRecentlyPlayed(limit = 6),
+                libraryRepository.observeLikedSongs(),
+            ) { recent, liked -> (recent + liked).distinctBy { it.id }.take(3) }
+                .distinctUntilChanged()
+                .collectLatest { seeds ->
+                    val primarySeed = seeds.firstOrNull()
+                    if (primarySeed == null) {
+                        madeForYou.value = emptyList()
+                        becauseYouListenedTo.value = null
+                        return@collectLatest
+                    }
+                    val because = runCatching {
+                        musicRepository.recommendationsFor(primarySeed, limit = 12)
+                    }.getOrDefault(emptyList())
+                    becauseYouListenedTo.value = RecommendationSection(primarySeed, because)
+                    val made = seeds.flatMap { seed ->
+                        runCatching { musicRepository.recommendationsFor(seed, limit = 10) }
+                            .getOrDefault(emptyList())
+                    }.filter { song -> seeds.none { it.id == song.id } }
+                        .distinctBy { it.id }
+                        .take(20)
+                    madeForYou.value = made
+                }
+        }
+    }
+}

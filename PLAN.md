@@ -1,0 +1,92 @@
+# Akita — build plan
+
+Akita is a personal Android music player whose catalog is YouTube. Single Gradle module
+(`:app`), package `com.akita.app`, Kotlin + Compose Material 3, minSdk 26, target/compile
+SDK 35.
+
+## Stack
+
+| Concern        | Choice |
+|----------------|--------|
+| UI             | Jetpack Compose (BOM), Material 3, custom dark green/black theme |
+| Architecture   | MVVM + Clean layers (`domain` / `data` / `ui`), unidirectional flow |
+| DI             | Hilt (KSP) |
+| Async          | Coroutines + Flow |
+| Playback       | Media3 ExoPlayer + `MediaSessionService` (foreground, notification, lock screen) |
+| Catalog        | NewPipeExtractor behind the `MusicSource` interface (JitPack, no API key) |
+| Catalog fallback | YouTube Data API v3 (user API key in DataStore, 100 quota units per search) |
+| Persistence    | Room (likes, playlists, downloads, lyrics, history, queue snapshot) |
+| Settings       | DataStore Preferences |
+| Images         | Coil + Palette (dynamic blurred background) |
+| Downloads      | WorkManager (foreground worker) + OkHttp, private app storage |
+| Lyrics         | LRCLIB (synced LRC → plain → unavailable), cached in Room |
+| Tests          | JUnit4, kotlinx-coroutines-test, fakes (no Android deps in domain tests) |
+
+## Package layout
+
+```
+com.akita.app
+├─ AkitaApplication          @HiltAndroidApp
+├─ MainActivity              single activity, Compose host
+├─ domain
+│  ├─ model                  Song, Playlist, PlaylistWithSongs, Lyrics, DownloadTask, SearchPage…
+│  ├─ source                 MusicSource (search / suggestions / details / related / stream)
+│  └─ repository              repository interfaces + pure helpers (TitleCleaner, LrcParser)
+├─ data
+│  ├─ local                  Room database, entities, DAOs
+│  ├─ remote                 NewPipeMusicSource, YouTubeApiMusicSource, LyricsApi, SourceRouter
+│  ├─ repository              implementations
+│  ├─ download               DownloadWorker, DownloadEngine
+│  └─ settings               SettingsStore (DataStore)
+├─ playback                  AkitaPlayer (ExoPlayer wrapper), PlaybackService, QueueState, effects
+├─ di                        Hilt modules
+└─ ui
+   ├─ theme, navigation, components (MiniPlayer, SongRow, Vinyl, dialogs…)
+   └─ screens                 home, search, library, liked, playlist, downloads, now playing, settings, about
+```
+
+`MusicSource` isolates NewPipeExtractor completely, so a broken YouTube change only
+requires a new implementation (or a version bump in `gradle/libs.versions.toml`).
+
+## Key design decisions
+
+- **Stream resolution** is a suspending call that returns a fresh audio-only URL.
+  `AkitaPlayer` keeps the resolved URL for the current track, prefetches the next one,
+  and re-resolves once on HTTP/playback error before skipping.
+- **Queue** lives in `QueueManager` (StateFlow): current index, shuffle order, repeat
+  mode, "play next" vs "add to end". The queue + position is mirrored to Room on change
+  so the service restores it after process death.
+- **Service**: `PlaybackService : MediaSessionService`; `MainActivity` binds through
+  `MediaController` (a `PlayerController` wrapper exposes state to Compose). Media
+  buttons, audio focus, noisy-intent handling and Bluetooth are provided by Media3.
+- **Lyrics** are matched via `/api/get` with cleaned title / artist / duration, then
+  `/api/search` with fuzzy scoring; result cached per song id. LRC parsing is pure
+  Kotlin and unit-tested.
+- **Downloads** store `audio.m4a`, `cover.jpg`, `lyrics.lrc` under
+  `files/downloads/<songId>/`; Room tracks state/progress; custom covers stored as
+  `cover_custom.jpg` and flagged in the entity.
+- **Images**: gallery picks use the Photo Picker (`PickVisualMedia`) — no permissions.
+- **Theme**: dark only by default, deep black surfaces + Akita green (`#1ED760`-adjacent
+  but original, `#2BE08A`), typography with tightened tracking.
+
+## Phases (each ends with a compiling build + tests + commit)
+
+1. **Foundation** — Gradle project, versions catalog, theme, navigation shell, Room,
+   DataStore, Hilt, domain models. Verify `assembleDebug`.
+2. **Search** — NewPipe `Downloader` (OkHttp), `NewPipeMusicSource`, API-key fallback,
+   search UI with suggestions/history/pagination/tabs, source abstraction.
+3. **Playback** — PlaybackService, player wrapper, queue, notification, mini player,
+   Now Playing (vinyl, palette blur, seek), intents/audio focus.
+4. **Lyrics** — LRCLIB client, matcher, LRC parser, synced lyrics UI with offset + seek,
+   Room cache.
+5. **Library** — liked songs, playlists (CRUD, photo-picker cover, mosaic placeholder),
+   reorder/remove, recently played, search history.
+6. **Downloads** — WorkManager downloads with progress/pause/cancel/retry, offline mode,
+   custom covers, storage screen.
+7. **Polish** — home feed, sleep timer, speed, equalizer, playlist import, share/intent
+   handling, backup/restore, settings, tests, README, About.
+
+## Environment
+
+Built with Temurin JDK 17 + Android SDK 35 (command-line tools) on Windows. Verification:
+`gradlew assembleDebug`, `gradlew testDebugUnitTest`, `lint` where practical.
