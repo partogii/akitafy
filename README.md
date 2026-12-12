@@ -8,7 +8,7 @@ Akitafy is a personal, offline-first music player for Android. It uses **YouTube
 
 ## Download
 
-[Download the latest Akitafy APK](https://github.com/partogii/akitafy/releases/latest/download/akitafy.apk).
+[Download the latest Akitafy APK](https://github.com/partogii/akitafy/releases/latest/download/akitafy.apk?download=1).
 On Android, open the downloaded file and follow the installation prompts. Android may ask you
 to allow your browser to install apps.
 
