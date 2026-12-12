@@ -54,6 +54,9 @@ import com.akita.app.domain.model.DownloadStatus
 import com.akita.app.domain.model.Song
 import com.akita.app.ui.theme.AkitafyRedBright
 
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.tween
+
 /**
  * Shared bottom sheet for every "…" on a song: queue actions, likes, playlists, downloads,
  * the Brave fallback and sharing.

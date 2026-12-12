@@ -1,5 +1,6 @@
 package com.akita.app.data.local.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -50,12 +51,16 @@ data class RecentPlayEntity(
     val playCount: Int = 1,
 )
 
-/**
- * Search queries only. This table is deliberately separate from recently_played: clearing one
- * must never affect the other, and song titles must never be written here.
- */
+/** A recent query or selected catalog item; [query] is the stable history-record key. */
 @Entity(tableName = "search_history")
 data class SearchHistoryEntity(
     @PrimaryKey val query: String,
     val timestamp: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'QUERY'") val type: String = "QUERY",
+    @ColumnInfo(defaultValue = "''") val title: String = "",
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val targetUrl: String? = null,
+    val videoId: String? = null,
+    val durationMs: Long? = null,
 )

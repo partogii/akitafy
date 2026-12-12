@@ -2,6 +2,7 @@ package com.akita.app.domain.repository
 
 import com.akita.app.domain.model.Playlist
 import com.akita.app.domain.model.PlaylistWithSongs
+import com.akita.app.domain.model.SearchHistoryItem
 import com.akita.app.domain.model.Song
 import kotlinx.coroutines.flow.Flow
 
@@ -33,8 +34,9 @@ interface LibraryRepository {
     /** Song ids played in the last [days] days, used by autoplay to avoid repeats. */
     suspend fun recentlyPlayedIds(days: Int = 7): List<String>
 
-    fun observeSearchHistory(limit: Int = 20): Flow<List<String>>
+    fun observeSearchHistory(limit: Int = 20): Flow<List<SearchHistoryItem>>
     suspend fun recordSearch(query: String)
+    suspend fun recordSearchItem(item: SearchHistoryItem, replaceQuery: String? = null)
     suspend fun deleteSearch(query: String)
     suspend fun clearSearchHistory()
 }

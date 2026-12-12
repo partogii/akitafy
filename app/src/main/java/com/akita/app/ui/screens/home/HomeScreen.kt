@@ -28,7 +28,6 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +60,9 @@ import com.akita.app.ui.components.EmptyState
 import java.io.File
 import com.akita.app.ui.components.SectionHeader
 import com.akita.app.ui.components.SongActionsSheet
+import com.akita.app.ui.components.SongCardSkeleton
 import com.akita.app.ui.components.SongRow
+import com.akita.app.ui.components.SongRowSkeleton
 import com.akita.app.ui.player.PlayerViewModel
 import com.akita.app.ui.screens.settings.SettingsViewModel
 import com.akita.app.ui.theme.AkitafyCream
@@ -95,11 +96,24 @@ fun HomeScreen(
             )
         }
 
-        if (state.isLoading && state.trending.isEmpty()) {
+        if (
+            state.isLoading &&
+            state.recentlyPlayed.isEmpty() &&
+            state.madeForYou.isEmpty() &&
+            state.becauseYouListenedTo.isEmpty() &&
+            state.genreSections.isEmpty() &&
+            state.trending.isEmpty()
+        ) {
             item {
-                Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                SectionHeader("Made for you")
+                LazyRow(
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(4) { SongCardSkeleton() }
                 }
+                SectionHeader("Trending music")
+                repeat(4) { SongRowSkeleton() }
             }
         }
 

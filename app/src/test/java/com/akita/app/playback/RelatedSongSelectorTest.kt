@@ -1,6 +1,7 @@
 package com.akita.app.playback
 
 import com.akita.app.domain.model.Song
+import com.akita.app.domain.util.rankRelatedSongs
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -51,8 +51,9 @@ requires a new implementation (or a version bump in `gradle/libs.versions.toml`)
 ## Key design decisions
 
 - **Stream resolution** is a suspending call that returns a fresh audio-only URL.
-  `AkitaPlayer` keeps the resolved URL for the current track, prefetches the next one,
-  and re-resolves once on HTTP/playback error before skipping.
+  `PlaybackService` keeps the resolved URL for the current track, prefetches up to 2 MiB
+  of the next remote track into a 64 MiB LRU cache, and re-resolves once on HTTP/playback
+  error before skipping.
 - **Queue** lives in `QueueManager` (StateFlow): current index, shuffle order, repeat
   mode, "play next" vs "add to end". The queue + position is mirrored to Room on change
   so the service restores it after process death.
@@ -60,11 +61,18 @@ requires a new implementation (or a version bump in `gradle/libs.versions.toml`)
   `MediaController` (a `PlayerController` wrapper exposes state to Compose). Media
   buttons, audio focus, noisy-intent handling and Bluetooth are provided by Media3.
 - **Lyrics** are matched via `/api/get` with cleaned title / artist / duration, then
-  `/api/search` with fuzzy scoring; result cached per song id. LRC parsing is pure
-  Kotlin and unit-tested.
+  `/api/search` with fuzzy scoring; raw results are cached before optional translation,
+  which runs with bounded concurrency. LRC parsing is pure Kotlin and unit-tested.
 - **Downloads** store `audio.m4a`, `cover.jpg`, `lyrics.lrc` under
-  `files/downloads/<songId>/`; Room tracks state/progress; custom covers stored as
-  `cover_custom.jpg` and flagged in the entity.
+  `files/downloads/<songId>/`; WorkManager resolves stream URLs after enqueueing, Room
+  tracks state/progress, and custom covers are stored as `cover_custom.jpg`.
+- **Search** merges local songs immediately with the remote results; artist enrichment
+  runs separately so it does not delay the main song results. Recent selected songs,
+  artists, and albums retain their type, artwork, and destination; older text-only searches
+  remain available.
+- **Music videos** consume the buffered first search page before loading continuations,
+  and selection tolerates featured-artist credits and missing duration metadata while
+  requiring an exact cleaned title and a video marker.
 - **Images**: gallery picks use the Photo Picker (`PickVisualMedia`) — no permissions.
 - **Theme**: dark only by default, deep black surfaces + Akitafy burgundy (`#8B1E22`)
   and warm ivory logo details (`#F4EFE7`), typography with tightened tracking.

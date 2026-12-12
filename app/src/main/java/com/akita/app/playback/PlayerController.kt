@@ -112,9 +112,13 @@ class PlayerController @Inject constructor(
     fun playQueue(songs: List<Song>, startIndex: Int, shuffle: Boolean = false) {
         if (songs.isEmpty()) return
         withController { controller ->
+            // Save current playback speed before resetting media items
+            val currentSpeed = controller.playbackParameters.speed
             val index = startIndex.coerceIn(0, songs.lastIndex)
             controller.setMediaItems(songs.map { it.toMediaItem() }, index, 0L)
             controller.shuffleModeEnabled = shuffle
+            // Restore playback speed after media items are set
+            controller.playbackParameters = androidx.media3.common.PlaybackParameters(currentSpeed, currentSpeed)
             controller.prepare()
             controller.play()
         }

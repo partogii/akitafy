@@ -14,6 +14,8 @@ import com.akita.app.data.local.toDomain
 import com.akita.app.data.local.toEntity
 import com.akita.app.domain.model.Playlist
 import com.akita.app.domain.model.PlaylistWithSongs
+import com.akita.app.domain.model.SearchHistoryItem
+import com.akita.app.domain.model.SearchHistoryType
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LibraryRepository
 import kotlinx.coroutines.flow.Flow
@@ -155,13 +157,53 @@ class LibraryRepositoryImpl @Inject constructor(
     override suspend fun removeRecentlyPlayed(songId: String) =
         historyDao.deleteRecentlyPlayed(songId)
 
-    override fun observeSearchHistory(limit: Int): Flow<List<String>> =
-        historyDao.observeSearchHistory(limit).map { rows -> rows.map { it.query } }
+    override fun observeSearchHistory(limit: Int): Flow<List<SearchHistoryItem>> =
+        historyDao.observeSearchHistory(limit).map { rows ->
+            rows.map { row ->
+                SearchHistoryItem(
+                    id = row.query,
+                    type = SearchHistoryType.entries.firstOrNull { it.name == row.type }
+                        ?: SearchHistoryType.QUERY,
+                    title = row.title.ifBlank { row.query },
+                    subtitle = row.subtitle,
+                    thumbnailUrl = row.thumbnailUrl,
+                    targetUrl = row.targetUrl,
+                    videoId = row.videoId,
+                    durationMs = row.durationMs,
+                    timestamp = row.timestamp,
+                )
+            }
+        }
 
     override suspend fun recordSearch(query: String) {
         val trimmed = query.trim()
         if (trimmed.length < 2) return
-        historyDao.recordSearch(SearchHistoryEntity(trimmed, System.currentTimeMillis()))
+        historyDao.recordSearch(
+            SearchHistoryEntity(
+                query = trimmed,
+                timestamp = System.currentTimeMillis(),
+                type = SearchHistoryType.QUERY.name,
+                title = trimmed,
+            ),
+        )
+    }
+
+    override suspend fun recordSearchItem(item: SearchHistoryItem, replaceQuery: String?) {
+        val query = replaceQuery?.trim()?.takeIf(String::isNotBlank)
+        if (query != null) historyDao.deleteSearch(query)
+        historyDao.recordSearch(
+            SearchHistoryEntity(
+                query = item.id,
+                timestamp = System.currentTimeMillis(),
+                type = item.type.name,
+                title = item.title,
+                subtitle = item.subtitle,
+                thumbnailUrl = item.thumbnailUrl,
+                targetUrl = item.targetUrl,
+                videoId = item.videoId,
+                durationMs = item.durationMs,
+            ),
+        )
     }
 
     override suspend fun deleteSearch(query: String) = historyDao.deleteSearch(query)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -157,8 +158,19 @@ fun ArtistScreen(
                             )
                         }
                     }
+                    // Show separator header
+                    item {
+                        Text(
+                            "Albums",
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp),
+                        )
+                    }
                     items(state.albums, key = { it.url }) { album ->
-                        ArtistAlbumRow(album = album, onClick = { onOpenAlbum(album) })
+                        ArtistAlbumRow(
+                            album = album,
+                            onClick = { onOpenAlbum(album) },
+                        )
                     }
                     item { Spacer(Modifier.height(96.dp)) }
                 }
@@ -168,7 +180,10 @@ fun ArtistScreen(
 }
 
 @Composable
-private fun ArtistAlbumRow(album: PlaylistSummary, onClick: () -> Unit) {
+private fun ArtistAlbumRow(
+    album: PlaylistSummary,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -182,12 +197,17 @@ private fun ArtistAlbumRow(album: PlaylistSummary, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(album.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
             Text(
-                text = "Album · ${album.uploader.orEmpty()}",
+                text = buildString {
+                    append("Album")
+                    album.uploader?.takeIf(String::isNotBlank)?.let { append(" · $it") }
+                    album.itemCount?.takeIf { it > 0L }?.let { append(" · $it tracks") }
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
         }
+        Spacer(Modifier.width(4.dp))
         IconButton(onClick = onClick) {
             Icon(Icons.Rounded.Album, contentDescription = "Open album")
         }

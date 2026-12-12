@@ -3,7 +3,6 @@ package com.akita.app.ui.screens.nowplaying
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
-import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -22,17 +21,17 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -63,11 +62,16 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,13 +79,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.hilt.navigation.compose.hiltViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -104,6 +108,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.media3.common.PlaybackParameters
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -146,6 +151,7 @@ fun NowPlayingScreen(
     val originalOrientation = remember(activity) {
         activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
+
     val castHelper = remember { CastSessionHelper(context) }
     DisposableEffect(castHelper) {
         castHelper.onSessionStartedCallback = {
@@ -174,8 +180,31 @@ fun NowPlayingScreen(
     var videoDurationMs by remember { mutableStateOf(0L) }
     var videoIsPlaying by remember { mutableStateOf(false) }
     var resumeAudioAfterVideo by remember { mutableStateOf(false) }
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastVisible by remember { mutableStateOf(false) }
+    var toastRequestId by remember { mutableStateOf(0) }
     val videoPlayer = remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(videoPlayer.value, state.playbackSpeed) {
+        videoPlayer.value?.playbackParameters = PlaybackParameters(
+            state.playbackSpeed,
+            state.playbackSpeed,
+        )
+    }
+
+    fun showVideoToast(message: String) {
+        toastMessage = message
+        toastVisible = true
+        toastRequestId += 1
+    }
+
+    LaunchedEffect(toastRequestId) {
+        if (toastRequestId > 0) {
+            delay(2_500)
+            toastVisible = false
+        }
+    }
 
     LaunchedEffect(activity, videoMode, videoFullscreen) {
         val currentActivity = activity ?: return@LaunchedEffect
@@ -243,7 +272,7 @@ fun NowPlayingScreen(
                     throw cancelled
                 } catch (error: Exception) {
                     stopVideo()
-                    Toast.makeText(context, error.message ?: "Could not load music video.", Toast.LENGTH_LONG).show()
+                    showVideoToast(error.message ?: "Could not load music video.")
                     return@launch
                 }
                 if (stream == null) {
@@ -263,14 +292,14 @@ fun NowPlayingScreen(
                         )
                         .build()
                     createdPlayer = player
+                    player.playbackParameters = PlaybackParameters(
+                        state.playbackSpeed,
+                        state.playbackSpeed,
+                    )
                     player.addListener(
                         object : androidx.media3.common.Player.Listener {
                             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                                Toast.makeText(
-                                    context,
-                                    error.message ?: "Music video playback failed.",
-                                    Toast.LENGTH_LONG,
-                                ).show()
+                                showVideoToast(error.message ?: "Music video playback failed.")
                             }
                         },
                     )
@@ -288,6 +317,7 @@ fun NowPlayingScreen(
                             ),
                         )
                     }
+
                     player.prepare()
                     val startPositionMs = viewModel.state.value.positionMs
                     player.seekTo(startPositionMs)
@@ -308,7 +338,7 @@ fun NowPlayingScreen(
                         createdPlayer?.release()
                     }
                     stopVideo()
-                    Toast.makeText(context, error.message ?: "Could not start music video.", Toast.LENGTH_LONG).show()
+                    showVideoToast(error.message ?: "Could not start music video.")
                 }
             } finally {
                 videoLoading = false
@@ -635,6 +665,33 @@ fun NowPlayingScreen(
                 onClose = { fullscreenLyrics = false },
             )
         }
+
+        AnimatedVisibility(
+            visible = toastVisible,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 30.dp),
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        MaterialTheme.colorScheme.inverseSurface,
+                        RoundedCornerShape(24.dp),
+                    )
+                    .widthIn(max = 360.dp)
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                Text(
+                    text = toastMessage.orEmpty(),
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 
     if (speedSheetOpen) {
@@ -718,31 +775,61 @@ private fun NowPlayingTopBar(
 @Composable
 private fun SongTitleRow(song: Song, liked: Boolean, onToggleLike: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = song.title,
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        AnimatedContent(
+            targetState = song.title,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically { it / 5 }) togetherWith
+                    (fadeOut(tween(130)) + slideOutVertically { -it / 5 })
+            },
+            label = "song-title-reveal",
+        ) { title ->
+            Text(
+                text = title,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = song.displayArtist,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        AnimatedContent(
+            targetState = song.displayArtist,
+            transitionSpec = {
+                (fadeIn(tween(180)) + slideInVertically { it / 5 }) togetherWith
+                    (fadeOut(tween(130)) + slideOutVertically { -it / 5 })
+            },
+            label = "song-artist-reveal",
+        ) { artist ->
+            Text(
+                text = artist,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.height(8.dp))
         IconButton(onClick = onToggleLike) {
-            Icon(
-                imageVector = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = if (liked) "Unlike" else "Like",
-                tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(28.dp),
-            )
+            AnimatedContent(
+                targetState = liked,
+                transitionSpec = {
+                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.75f, animationSpec = tween(180))) togetherWith
+                        (fadeOut(tween(100)) + scaleOut(targetScale = 0.75f, animationSpec = tween(100)))
+                },
+                label = "like-icon-swap",
+            ) { isLiked ->
+                Icon(
+                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (isLiked) "Unlike" else "Like",
+                    tint = if (isLiked) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
         }
     }
 }
@@ -820,11 +907,20 @@ private fun TransportControls(
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                 ),
             ) {
-                Icon(
-                    imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                    modifier = Modifier.size(38.dp),
-                )
+                AnimatedContent(
+                    targetState = state.isPlaying,
+                    transitionSpec = {
+                        (fadeIn(tween(140)) + scaleIn(initialScale = 0.8f, animationSpec = tween(160))) togetherWith
+                            (fadeOut(tween(100)) + scaleOut(targetScale = 0.8f, animationSpec = tween(100)))
+                    },
+                    label = "play-pause-icon-swap",
+                ) { isPlaying ->
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(38.dp),
+                    )
+                }
             }
             if (state.isBuffering) {
                 CircularProgressIndicator(

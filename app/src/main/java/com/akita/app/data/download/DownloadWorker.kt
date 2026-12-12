@@ -20,13 +20,16 @@ import com.akita.app.data.local.entity.DownloadEntity
 import com.akita.app.data.local.toEntity
 import com.akita.app.data.remote.OkHttpDownloader
 import com.akita.app.domain.model.AudioQuality
+import com.akita.app.domain.model.AudioStream
 import com.akita.app.domain.model.DownloadStatus
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LyricsRepository
+import com.akita.app.domain.repository.MusicRepository
 import com.akita.app.domain.util.LrcParser
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -42,6 +45,7 @@ class DownloadWorker @AssistedInject constructor(
     private val downloadDao: DownloadDao,
     private val songDao: SongDao,
     private val lyricsRepository: LyricsRepository,
+    private val musicRepository: MusicRepository,
     private val client: OkHttpClient,
 ) : CoroutineWorker(context, params) {
 
@@ -83,78 +87,91 @@ class DownloadWorker @AssistedInject constructor(
 
         var file: File? = null
         return try {
+            val stream = inputData.getString(KEY_URL)?.takeIf { it.isNotBlank() }?.let { url ->
+                AudioStream(
+                    url = url,
+                    mimeType = inputData.getString(KEY_MIME_TYPE),
+                    averageBitrate = null,
+                    contentLength = inputData.getLong(KEY_CONTENT_LENGTH, -1L).takeIf { it > 0L },
+                )
+            } ?: musicRepository.resolveDownloadStream(song.id)
+
             // Always take the best audio-only format, preferring m4a over webm. The file is named
             // by song id so DownloadFiles and playback can find it again without a DB round trip.
-            val url = inputData.getString(KEY_URL)?.takeIf { it.isNotBlank() }
-                ?: throw AkitaException.Unavailable("Download URL is missing.")
-            val extension = DownloadFiles.extensionFor(inputData.getString(KEY_MIME_TYPE))
+            val extension = DownloadFiles.extensionFor(stream.mimeType)
             val target = File(DownloadFiles.downloadsDir(applicationContext), "${song.id}.$extension")
             if (target.exists()) target.delete()
             file = target
 
             val request = Request.Builder()
-                .url(url)
+                .url(stream.url)
                 .header("User-Agent", OkHttpDownloader.USER_AGENT)
                 .build()
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw AkitaException.Http(response.code, "YouTube refused the download.")
-                }
-                val body = response.body ?: throw AkitaException.NoNetwork()
-                val inputContentLength = inputData.getLong(KEY_CONTENT_LENGTH, -1L)
-                val totalBytes = body.contentLength().takeIf { it > 0 }
-                    ?: inputContentLength.takeIf { it > 0 }
-                val indeterminate = totalBytes == null || totalBytes <= 0
-                body.byteStream().use { input ->
-                    FileOutputStream(file).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var downloaded = 0L
-                        var lastUpdate = 0L
-                        var lastNotify = 0L
-                        while (true) {
-                            if (isStopped) {
-                                output.close()
-                                file.delete()
-                                withContext(NonCancellable) {
-                                    downloadDao.setStatus(song.id, DownloadStatus.PAUSED, null)
+            val completedTransfer = withContext(Dispatchers.IO) {
+                var stopped = false
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw AkitaException.Http(response.code, "YouTube refused the download.")
+                    }
+                    val body = response.body ?: throw AkitaException.NoNetwork()
+                    val totalBytes = body.contentLength().takeIf { it > 0 }
+                        ?: stream.contentLength?.takeIf { it > 0 }
+                    val indeterminate = totalBytes == null || totalBytes <= 0
+                    body.byteStream().use { input ->
+                        FileOutputStream(target).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            var downloaded = 0L
+                            var lastUpdate = 0L
+                            var lastNotify = 0L
+                            while (true) {
+                                if (isStopped) {
+                                    stopped = true
+                                    break
                                 }
-                                notificationManager.notify(
-                                    notificationId,
-                                    buildNotification(song, 0, "Paused"),
-                                )
-                                return Result.failure()
-                            }
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastUpdate > 250) {
-                                lastUpdate = now
-                                val percent = if (indeterminate) {
-                                    0
-                                } else {
-                                    ((downloaded * 100) / totalBytes!!).toInt().coerceIn(0, 99)
-                                }
-                                downloadDao.setProgress(song.id, percent, downloaded)
-                                setProgress(workDataOf(KEY_PROGRESS to percent, KEY_BYTES to downloaded))
-                                if (now - lastNotify >= 1000) {
-                                    lastNotify = now
-                                    notificationManager.notify(
-                                        notificationId,
-                                        buildNotification(
-                                            song = song,
-                                            progress = percent,
-                                            text = if (indeterminate) "Downloading..." else "Downloading... $percent%",
-                                            indeterminate = indeterminate,
-                                        ),
-                                    )
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastUpdate > 250) {
+                                    lastUpdate = now
+                                    val percent = if (indeterminate) {
+                                        0
+                                    } else {
+                                        ((downloaded * 100) / totalBytes!!).toInt().coerceIn(0, 99)
+                                    }
+                                    downloadDao.setProgress(song.id, percent, downloaded)
+                                    setProgress(workDataOf(KEY_PROGRESS to percent, KEY_BYTES to downloaded))
+                                    if (now - lastNotify >= 1000) {
+                                        lastNotify = now
+                                        notificationManager.notify(
+                                            notificationId,
+                                            buildNotification(
+                                                song = song,
+                                                progress = percent,
+                                                text = if (indeterminate) "Downloading..." else "Downloading... $percent%",
+                                                indeterminate = indeterminate,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                !stopped
+            }
+            if (!completedTransfer) {
+                target.delete()
+                withContext(NonCancellable) {
+                    downloadDao.setStatus(song.id, DownloadStatus.PAUSED, null)
+                }
+                notificationManager.notify(
+                    notificationId,
+                    buildNotification(song, 0, "Paused"),
+                )
+                return Result.failure()
             }
 
             if (file.length() <= 0) {
@@ -165,7 +182,11 @@ class DownloadWorker @AssistedInject constructor(
                 ?.let { DownloadFiles.fetchCover(client, it, applicationContext, song.id) }
 
             val lyricsFile = try {
-                val lyrics = lyricsRepository.getLyrics(song, forceRefresh = false)
+                val lyrics = lyricsRepository.getLyrics(
+                    song,
+                    forceRefresh = false,
+                    includeTranslation = false,
+                )
                 if (lyrics.hasAnyLyrics && lyrics.lines.isNotEmpty()) {
                     DownloadFiles.saveLyrics(applicationContext, song.id, LrcParser.format(lyrics.lines))
                 } else if (!lyrics.plainText.isNullOrBlank()) {
@@ -173,7 +194,9 @@ class DownloadWorker @AssistedInject constructor(
                 } else {
                     null
                 }
-            } catch (_: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
                 null
             }
 

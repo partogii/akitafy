@@ -1,7 +1,6 @@
-package com.akita.app.playback
+package com.akita.app.domain.util
 
 import com.akita.app.domain.model.Song
-import com.akita.app.domain.util.TitleCleaner
 import java.util.Locale
 
 internal fun rankRelatedSongs(

@@ -8,6 +8,7 @@ import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LyricsRepository
 import com.akita.app.playback.PlayerController
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,7 +70,9 @@ class LyricsViewModel @Inject constructor(
             try {
                 val fetched = lyricsRepository.getLyrics(song, forceRefresh)
                 _state.update { it.copy(lyrics = fetched, isLoading = false, error = null) }
-            } catch (error: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 _state.update { it.copy(isLoading = false, error = error.userMessage()) }
             }
         }

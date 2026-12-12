@@ -8,19 +8,25 @@ import com.akita.app.data.local.toDomain
 import com.akita.app.data.local.toEntity
 import com.akita.app.data.remote.LrclibClient
 import com.akita.app.data.remote.MyMemoryTranslationClient
+import com.akita.app.data.remote.AzLyricsClient
+import com.akita.app.data.remote.GeniusClient
 import com.akita.app.domain.model.LyricLine
 import com.akita.app.domain.model.Lyrics
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LyricsRepository
 import com.akita.app.domain.util.LrcParser
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import com.akita.app.data.remote.GeniusClient
-import com.akita.app.data.remote.AzLyricsClient
 import okhttp3.OkHttpClient
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
@@ -42,7 +48,11 @@ class LyricsRepositoryImpl @Inject constructor(
             entity?.toDomain()?.copy(songId = songId)
         }
 
-    override suspend fun getLyrics(song: Song, forceRefresh: Boolean): Lyrics =
+    override suspend fun getLyrics(
+        song: Song,
+        forceRefresh: Boolean,
+        includeTranslation: Boolean,
+    ): Lyrics =
         withContext(Dispatchers.IO) {
             songDao.upsert(song.toEntity())
             var cached = lyricsDao.get(song.id)
@@ -53,11 +63,15 @@ class LyricsRepositoryImpl @Inject constructor(
                 cached = null
             }
             val targetLanguage = Locale.getDefault().toLanguageTag().ifBlank { "en" }
-            if (!forceRefresh && cached != null && cached.translationLanguage == targetLanguage) {
-                return@withContext cached.toDomain().copy(songId = song.id)
-            }
-            if (!forceRefresh && cached != null && cached.syncedLrc != null) {
-                val translated = translateLyrics(cached.toDomain().copy(songId = song.id), targetLanguage)
+            val cachedLyrics = cached?.toDomain()?.copy(songId = song.id)
+            if (!forceRefresh && cached != null && cachedLyrics?.hasAnyLyrics == true) {
+                if (!includeTranslation ||
+                    cached.translationLanguage == targetLanguage ||
+                    cached.syncedLrc == null
+                ) {
+                    return@withContext cachedLyrics
+                }
+                val translated = translateLyrics(cachedLyrics, targetLanguage)
                 val updated = cached.copy(
                     translatedLrc = translated.lines.toTranslationLrc(),
                     translationLanguage = targetLanguage,
@@ -71,47 +85,77 @@ class LyricsRepositoryImpl @Inject constructor(
             } catch (notFound: AkitaException.NotFound) {
                 val apiKey = settingsRepository.settings.first().geniusApiKey
                 val genius = if (apiKey.isNotBlank()) {
-                    runCatching { geniusClient.findLyrics(song, apiKey).copy(source = "Genius") }
-                        .getOrNull()
-                        ?.takeIf { lyrics ->
+                    try {
+                        geniusClient.findLyrics(song, apiKey)
+                            .copy(source = "Genius")
+                            .takeIf { lyrics ->
+                                LyricsCandidateSelector.matches(song, lyrics.matchedTitle, lyrics.matchedArtist) &&
+                                    LyricsCandidateSelector.hasUsableLyrics(lyrics.plainText)
+                            }
+                            ?.let { lyrics ->
+                                lyrics.copy(plainText = LyricsCandidateSelector.cleanLyrics(lyrics.plainText))
+                            }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                } else {
+                    null
+                }
+                val azLyrics = try {
+                    azLyricsClient.findLyrics(song)
+                        .copy(source = "AZLyrics")
+                        .takeIf { lyrics ->
                             LyricsCandidateSelector.matches(song, lyrics.matchedTitle, lyrics.matchedArtist) &&
                                 LyricsCandidateSelector.hasUsableLyrics(lyrics.plainText)
                         }
                         ?.let { lyrics ->
                             lyrics.copy(plainText = LyricsCandidateSelector.cleanLyrics(lyrics.plainText))
                         }
-                } else null
-                genius ?: runCatching { azLyricsClient.findLyrics(song).copy(source = "AZLyrics") }
-                    .getOrNull()
-                    ?.takeIf { lyrics ->
-                        LyricsCandidateSelector.matches(song, lyrics.matchedTitle, lyrics.matchedArtist) &&
-                            LyricsCandidateSelector.hasUsableLyrics(lyrics.plainText)
-                    }
-                    ?.let { lyrics ->
-                        lyrics.copy(plainText = LyricsCandidateSelector.cleanLyrics(lyrics.plainText))
-                    }
-                    ?: Lyrics.unavailable(song.id)
-            } catch (error: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+                genius ?: azLyrics ?: Lyrics.unavailable(song.id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 cached?.let { return@withContext it.toDomain().copy(songId = song.id) }
                 throw error
             }
 
-            val translated = translateLyrics(fetched, targetLanguage)
-            val entity = LyricsEntity(
+            val rawEntity = LyricsEntity(
                 songId = song.id,
+                syncedLrc = if (fetched.lines.isEmpty()) null else LrcParser.format(fetched.lines),
+                translatedLrc = null,
+                translationLanguage = null,
+                plainText = fetched.plainText,
+                instrumental = fetched.instrumental,
+                offsetMs = cached?.offsetMs ?: 0L,
+                matchedTitle = fetched.matchedTitle,
+                matchedArtist = fetched.matchedArtist,
+                source = fetched.source,
+                fetchedAt = System.currentTimeMillis(),
+            )
+            lyricsDao.upsert(rawEntity)
+            if (!includeTranslation || fetched.lines.isEmpty()) {
+                return@withContext rawEntity.toDomain().copy(songId = song.id)
+            }
+
+            val translated = translateLyrics(fetched, targetLanguage)
+            val translatedEntity = rawEntity.copy(
                 syncedLrc = if (translated.lines.isEmpty()) null else LrcParser.format(translated.lines),
                 translatedLrc = translated.lines.toTranslationLrc(),
                 translationLanguage = targetLanguage.takeIf { translated.lines.isNotEmpty() },
                 plainText = translated.plainText,
-                instrumental = translated.instrumental,
-                offsetMs = cached?.offsetMs ?: 0L,
                 matchedTitle = translated.matchedTitle,
                 matchedArtist = translated.matchedArtist,
                 source = translated.source,
-                fetchedAt = System.currentTimeMillis(),
             )
-            lyricsDao.upsert(entity)
-            entity.toDomain().copy(songId = song.id)
+            lyricsDao.upsert(translatedEntity)
+            translatedEntity.toDomain().copy(songId = song.id)
         }
 
     override suspend fun setOffset(songId: String, offsetMs: Long) = withContext(Dispatchers.IO) {
@@ -124,11 +168,26 @@ class LyricsRepositoryImpl @Inject constructor(
 
     private suspend fun translateLyrics(lyrics: Lyrics, targetLanguage: String): Lyrics {
         if (lyrics.lines.isEmpty()) return lyrics.copy(translationLanguage = targetLanguage)
-        val translations = lyrics.lines
+        val texts = lyrics.lines
             .map { it.text.trim() }
             .filter { it.isNotBlank() && it != "♪" }
             .distinct()
-            .associateWith { text -> runCatching { translationClient.translate(text, targetLanguage) }.getOrNull() }
+        val semaphore = Semaphore(MAX_CONCURRENT_TRANSLATIONS)
+        val translations = coroutineScope {
+            texts.map { text ->
+                async {
+                    text to semaphore.withPermit {
+                        try {
+                            translationClient.translate(text, targetLanguage)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                    }
+                }
+            }.awaitAll().toMap()
+        }
         return lyrics.copy(
             lines = lyrics.lines.map { line -> line.copy(translation = translations[line.text.trim()]) },
             translationLanguage = targetLanguage,
@@ -138,5 +197,9 @@ class LyricsRepositoryImpl @Inject constructor(
     private fun List<LyricLine>.toTranslationLrc(): String? {
         if (none { !it.translation.isNullOrBlank() }) return null
         return LrcParser.format(map { line -> line.copy(text = line.translation.orEmpty()) })
+    }
+
+    private companion object {
+        const val MAX_CONCURRENT_TRANSLATIONS = 4
     }
 }

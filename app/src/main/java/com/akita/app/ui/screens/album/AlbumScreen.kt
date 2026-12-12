@@ -16,7 +16,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +35,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.akita.app.domain.model.Song
+import com.akita.app.ui.components.AlbumHeaderSkeleton
 import com.akita.app.ui.components.SongRow
+import com.akita.app.ui.components.SongRowSkeleton
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -66,11 +67,11 @@ fun AlbumScreen(
         },
     ) { padding ->
         when {
-            state.isLoading -> Box(
-                Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
+            state.isLoading -> LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
             ) {
-                CircularProgressIndicator()
+                item { AlbumHeaderSkeleton() }
+                items(6) { SongRowSkeleton() }
             }
             state.error != null -> Text(
                 text = state.error.orEmpty(),

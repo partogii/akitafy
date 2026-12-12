@@ -63,12 +63,16 @@ class MainActivity : ComponentActivity() {
             AkitaTheme(themeMode = settings.themeMode) {
                 AkitaApp(
                     onCheckForUpdates = {
-                        coroutineScope.launch { appUpdateManager.checkForUpdate(force = true) }
+                        coroutineScope.launch {
+                            appUpdateManager.checkAndInstallLatest(this@MainActivity, force = true)
+                        }
                     },
                 )
                 updateState.available?.let { available ->
                     AlertDialog(
-                        onDismissRequest = appUpdateManager::dismissUpdate,
+                        onDismissRequest = {
+                            if (!updateState.isDownloading) appUpdateManager.dismissUpdate()
+                        },
                         title = { Text("Akitafy update available") },
                         text = {
                             androidx.compose.foundation.layout.Column {
@@ -115,9 +119,14 @@ class MainActivity : ComponentActivity() {
         window.decorView.post { requestNotificationPermission() }
         lifecycleScope.launch {
             if (settingsRepository.settings.first().autoUpdateEnabled) {
-                appUpdateManager.checkForUpdate()
+                appUpdateManager.checkAndInstallLatest(this@MainActivity)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        appUpdateManager.resumeInstallIfPermitted(this)
     }
 
     override fun onNewIntent(intent: Intent) {

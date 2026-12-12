@@ -85,13 +85,22 @@ class AppUpdateManager @Inject constructor(
     private val preferences = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val _state = MutableStateFlow(AppUpdateState())
     val state: StateFlow<AppUpdateState> = _state.asStateFlow()
+    private var awaitingInstallPermission = false
 
     suspend fun checkForUpdate(force: Boolean = false) = checkMutex.withLock {
         val now = System.currentTimeMillis()
         val lastCheck = preferences.getLong(KEY_LAST_CHECK, 0L)
         if (!force && now - lastCheck < CHECK_INTERVAL_MS) return@withLock
 
-        _state.update { it.copy(isChecking = true, error = null, message = null) }
+        _state.update {
+            it.copy(
+                isChecking = true,
+                available = null,
+                downloadedApk = null,
+                error = null,
+                message = null,
+            )
+        }
         try {
             val release = withContext(Dispatchers.IO) { fetchLatestRelease() }
             preferences.edit().putLong(KEY_LAST_CHECK, now).apply()
@@ -137,8 +146,16 @@ class AppUpdateManager @Inject constructor(
         }
     }
 
+    suspend fun checkAndInstallLatest(activity: Activity, force: Boolean = false) {
+        checkForUpdate(force)
+        if (_state.value.available != null && !_state.value.isDownloading) {
+            downloadAndInstall(activity)
+        }
+    }
+
     suspend fun downloadAndInstall(activity: Activity) {
         val info = _state.value.available ?: return
+        if (_state.value.isDownloading) return
         _state.update { it.copy(isDownloading = true, error = null, message = null) }
         try {
             val apk = _state.value.downloadedApk?.takeIf(File::isFile) ?: withContext(Dispatchers.IO) {
@@ -151,7 +168,7 @@ class AppUpdateManager @Inject constructor(
                 !activity.packageManager.canRequestPackageInstalls()
             ) {
                 _state.update {
-                    it.copy(message = "Allow Akitafy to install updates, then tap Install update again.")
+                    it.copy(message = "Allow Akitafy to install updates, then return to Akitafy.")
                 }
                 activity.startActivity(
                     Intent(
@@ -159,19 +176,11 @@ class AppUpdateManager @Inject constructor(
                         Uri.parse("package:${activity.packageName}"),
                     ),
                 )
+                awaitingInstallPermission = true
                 return
             }
 
-            val uri = FileProvider.getUriForFile(
-                activity,
-                "${activity.packageName}.fileprovider",
-                apk,
-            )
-            val installerIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, APK_MIME_TYPE)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            activity.startActivity(installerIntent)
+            launchInstaller(activity, apk)
         } catch (cancelled: CancellationException) {
             _state.update { it.copy(isDownloading = false) }
             throw cancelled
@@ -183,6 +192,40 @@ class AppUpdateManager @Inject constructor(
                 )
             }
         }
+    }
+
+    fun resumeInstallIfPermitted(activity: Activity) {
+        if (!awaitingInstallPermission) return
+        awaitingInstallPermission = false
+        val apk = _state.value.downloadedApk?.takeIf(File::isFile) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !activity.packageManager.canRequestPackageInstalls()
+        ) {
+            _state.update {
+                it.copy(message = "Install permission wasn't enabled. Tap Install update to try again.")
+            }
+            return
+        }
+        try {
+            launchInstaller(activity, apk)
+        } catch (error: Exception) {
+            _state.update {
+                it.copy(error = error.message ?: "Could not open the package installer.")
+            }
+        }
+    }
+
+    private fun launchInstaller(activity: Activity, apk: File) {
+        val uri = FileProvider.getUriForFile(
+            activity,
+            "${activity.packageName}.fileprovider",
+            apk,
+        )
+        val installerIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, APK_MIME_TYPE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        activity.startActivity(installerIntent)
     }
 
     fun dismissUpdate() {

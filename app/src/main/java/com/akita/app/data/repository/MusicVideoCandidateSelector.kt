@@ -6,26 +6,37 @@ import java.util.Locale
 import kotlin.math.abs
 
 internal fun selectMusicVideoCandidate(song: Song, candidates: List<Song>): Song? {
-    if (song.durationMs <= 0L) return null
-
     val songTitle = normalize(TitleCleaner.cleanTitle(song.title))
-    val songArtist = normalize(TitleCleaner.cleanArtist(song.artist))
-    if (songTitle.isBlank() || songArtist.isBlank()) return null
+    val songArtist = TitleCleaner.cleanArtist(song.artist)
+    if (songTitle.isBlank()) return null
+    val artistIsUnknown = normalize(songArtist) in UNKNOWN_ARTIST_NAMES
 
     return candidates.asSequence()
         .filter { it.id.isNotBlank() && it.id != song.id && !it.isLive }
         .filterNot { it.artist.trim().endsWith(" - Topic", ignoreCase = true) }
         .mapNotNull { candidate ->
-            val durationDeltaMs = candidate.durationMs - song.durationMs
-            if (durationDeltaMs !in -15_000L..60_000L) return@mapNotNull null
+            val durationDeltaMs = if (song.durationMs > 0L && candidate.durationMs > 0L) {
+                candidate.durationMs - song.durationMs
+            } else {
+                null
+            }
+            if (durationDeltaMs != null && durationDeltaMs !in -15_000L..90_000L) {
+                return@mapNotNull null
+            }
 
+            val cleanedVideoTitle = stripTrailingVideoMarker(candidate.title)
             val (candidateTitleRaw, candidateTitleClean) =
-                TitleCleaner.splitArtistTitle(candidate.title, candidate.artist)
+                TitleCleaner.splitArtistTitle(cleanedVideoTitle, candidate.artist)
             val candidateTitle = normalize(TitleCleaner.cleanTitle(candidateTitleClean))
-            val titleArtist = normalize(TitleCleaner.cleanArtist(candidateTitleRaw))
-            val channelArtist = normalize(TitleCleaner.cleanArtist(candidate.artist))
-            val hasExactTitleMatch = candidateTitle == songTitle
-            val hasArtistMatch = containsArtistPhrase(titleArtist, songArtist) ||
+            val fullTitleWithoutArtist = stripSongArtist(
+                normalize(TitleCleaner.cleanTitle(cleanedVideoTitle)),
+                songArtist,
+            )
+            val titleArtist = TitleCleaner.cleanArtist(candidateTitleRaw)
+            val channelArtist = TitleCleaner.cleanArtist(candidate.artist)
+            val hasExactTitleMatch = songTitle == candidateTitle || songTitle == fullTitleWithoutArtist
+            val hasArtistMatch = artistIsUnknown ||
+                containsArtistPhrase(titleArtist, songArtist) ||
                 containsArtistPhrase(channelArtist, songArtist)
             if (!hasExactTitleMatch || !hasArtistMatch) return@mapNotNull null
 
@@ -38,7 +49,11 @@ internal fun selectMusicVideoCandidate(song: Song, candidates: List<Song>): Song
                 hasMvMarker -> 80
                 else -> 0
             }
-            val durationScore = if (abs(durationDeltaMs) <= 15_000L) 50 else 35
+            val durationScore = when {
+                durationDeltaMs == null -> 25
+                abs(durationDeltaMs) <= 15_000L -> 50
+                else -> 35
+            }
             val titlePenalty = titlePenalty(normalize(candidate.title))
             val score = videoTitleScore +
                 durationScore +
@@ -47,18 +62,29 @@ internal fun selectMusicVideoCandidate(song: Song, candidates: List<Song>): Song
                 titlePenalty
 
             if (score < MIN_CANDIDATE_SCORE) return@mapNotNull null
-            RankedCandidate(candidate, score, abs(durationDeltaMs))
+            RankedCandidate(candidate, score, durationDeltaMs?.let { abs(it) } ?: Long.MAX_VALUE)
         }
         .sortedWith(compareByDescending<RankedCandidate> { it.score }.thenBy { it.durationDeltaMs })
         .firstOrNull()
         ?.song
 }
 
-private fun containsArtistPhrase(candidateArtist: String, songArtist: String): Boolean =
-    candidateArtist == songArtist ||
-        candidateArtist.startsWith("$songArtist feat ") ||
-        candidateArtist.startsWith("$songArtist featuring ") ||
-        candidateArtist.startsWith("$songArtist ft ")
+private fun containsArtistPhrase(candidateArtist: String, songArtist: String): Boolean {
+    val candidateCredits = artistCredits(candidateArtist)
+    val songCredits = artistCredits(songArtist)
+    return songCredits.any { songCredit ->
+        candidateCredits.any { candidateCredit ->
+            candidateCredit == songCredit ||
+                candidateCredit.startsWith("$songCredit ") ||
+                songCredit.startsWith("$candidateCredit ")
+        }
+    }
+}
+
+private fun artistCredits(value: String): List<String> = value
+    .split(ARTIST_CREDIT_SEPARATOR)
+    .map { normalize(TitleCleaner.cleanArtist(it)) }
+    .filter { it.length >= MIN_ARTIST_CREDIT_LENGTH }
 
 private fun titlePenalty(title: String): Int {
     val penalties = listOf(
@@ -72,6 +98,27 @@ private fun titlePenalty(title: String): Int {
     return penalties.sumOf { (term, penalty) ->
         if (" $title ".contains(" $term ")) penalty else 0
     }.coerceAtMost(140)
+}
+
+private fun stripTrailingVideoMarker(value: String): String {
+    var title = value.trim()
+    while (true) {
+        val withoutQuality = TRAILING_VIDEO_QUALITY.replace(title, "").trimEnd()
+        val withoutMarker = TRAILING_VIDEO_MARKER.replace(withoutQuality, "").trimEnd(' ', '-', '|', ':', '–', '—')
+        if (withoutMarker == title) return title
+        title = withoutMarker
+    }
+}
+
+private fun stripSongArtist(title: String, songArtist: String): String {
+    val credits = artistCredits(songArtist).sortedByDescending(String::length)
+    return credits.firstNotNullOfOrNull { artist ->
+        when {
+            title.startsWith("$artist ") -> title.removePrefix("$artist ").trim()
+            title.endsWith(" $artist") -> title.removeSuffix(" $artist").trim()
+            else -> null
+        }
+    } ?: title
 }
 
 private fun normalize(value: String): String =
@@ -88,8 +135,22 @@ private data class RankedCandidate(
 )
 
 private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
+private val ARTIST_CREDIT_SEPARATOR = Regex(
+    """\s*(?:,|&|\+|\s+x\s+|\s+(?:feat(?:uring)?\.?|ft\.?|with)\s+)\s*""",
+    RegexOption.IGNORE_CASE,
+)
 private val OFFICIAL_MUSIC_VIDEO = Regex("\\bofficial\\s+music\\s+video\\b", RegexOption.IGNORE_CASE)
 private val OFFICIAL_VIDEO = Regex("\\bofficial\\s+video\\b", RegexOption.IGNORE_CASE)
 private val MUSIC_VIDEO_MARKER = Regex("\\b(?:mv|m\\s*/\\s*v)\\b", RegexOption.IGNORE_CASE)
+private val TRAILING_VIDEO_QUALITY = Regex(
+    """\s*(?:\(\s*)?(?:hd|4k|8k|1080p|720p)(?:\s*\))?\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+private val TRAILING_VIDEO_MARKER = Regex(
+    """[\s\-|:–—]*[\(\[\{]?\s*(?:official\s+)?(?:(?:music\s+)?video|mv|m\s*/\s*v)\s*[\)\]\}]*\s*$""",
+    RegexOption.IGNORE_CASE,
+)
 
 private const val MIN_CANDIDATE_SCORE = 100
+private const val MIN_ARTIST_CREDIT_LENGTH = 2
+private val UNKNOWN_ARTIST_NAMES = setOf("", "unknown", "unknown artist", "various artists")

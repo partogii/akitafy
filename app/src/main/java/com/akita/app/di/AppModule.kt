@@ -44,6 +44,7 @@ object DatabaseModule {
                 AkitaDatabase.MIGRATION_4_5,
                 AkitaDatabase.MIGRATION_5_6,
                 AkitaDatabase.MIGRATION_6_7,
+                AkitaDatabase.MIGRATION_7_8,
             )
             .build()
 

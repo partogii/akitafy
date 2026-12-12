@@ -9,13 +9,13 @@ import com.akita.app.domain.repository.GenreRepository
 import com.akita.app.domain.repository.LibraryRepository
 import com.akita.app.domain.repository.MusicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -107,7 +107,7 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    /** Uses recent and liked songs as seeds, preferring NewPipe related videos then Last.fm. */
+    /** Builds home recommendations from music-filtered searches and similar-track sources. */
     private fun observeSeeds() {
         viewModelScope.launch {
             combine(
@@ -121,20 +121,27 @@ class HomeViewModel @Inject constructor(
                         becauseYouListenedTo.value = emptyList()
                         return@collectLatest
                     }
-                    val sections = seeds.take(5).mapNotNull { seed ->
-                        val songs = runCatching { musicRepository.recommendationsFor(seed, limit = 12) }
-                            .getOrDefault(emptyList())
+                    val recommendations = seeds.take(5).map { seed ->
+                        seed to loadRecommendations(seed)
+                    }
+                    becauseYouListenedTo.value = recommendations.mapNotNull { (seed, songs) ->
                         if (songs.isEmpty()) null else RecommendationSection(seed, songs)
                     }
-                    becauseYouListenedTo.value = sections
-                    val made = seeds.flatMap { seed ->
-                        runCatching { musicRepository.recommendationsFor(seed, limit = 10) }
-                            .getOrDefault(emptyList())
-                    }.filter { song -> seeds.none { it.id == song.id } }
+                    val made = recommendations.flatMap { it.second }
+                        .filter { song -> seeds.none { it.id == song.id } }
                         .distinctBy { it.id }
                         .take(20)
                     madeForYou.value = made
                 }
         }
     }
+
+    private suspend fun loadRecommendations(seed: Song): List<Song> =
+        try {
+            musicRepository.recommendationsFor(seed, limit = 12)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
 }

@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.akita.app.core.userMessage
 import com.akita.app.domain.model.ArtistSummary
 import com.akita.app.domain.model.PlaylistSummary
+import com.akita.app.domain.model.SearchHistoryItem
+import com.akita.app.domain.model.SearchHistoryType
 import com.akita.app.domain.model.SearchTab
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LibraryRepository
@@ -12,6 +14,7 @@ import com.akita.app.domain.repository.MusicRepository
 import com.akita.app.domain.source.SearchSession
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +27,7 @@ data class SearchUiState(
     val query: String = "",
     val submittedQuery: String = "",
     val tab: SearchTab = SearchTab.SONGS,
-    val history: List<String> = emptyList(),
+    val history: List<SearchHistoryItem> = emptyList(),
     val songs: List<Song> = emptyList(),
     val playlists: List<PlaylistSummary> = emptyList(),
     val artists: List<ArtistSummary> = emptyList(),
@@ -62,6 +65,7 @@ class SearchViewModel @Inject constructor(
     private var session: SearchSession? = null
     private var searchJob: Job? = null
     private var localSearchJob: Job? = null
+    private var artistSearchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -80,6 +84,7 @@ class SearchViewModel @Inject constructor(
         _uiState.update { it.copy(query = query, importError = null) }
         searchJob?.cancel()
         localSearchJob?.cancel()
+        artistSearchJob?.cancel()
         session = null
         val trimmed = query.trim()
         val tab = _uiState.value.tab
@@ -127,6 +132,7 @@ class SearchViewModel @Inject constructor(
     fun submit(query: String = _uiState.value.query) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
+        val preserveCurrentResults = _uiState.value.submittedQuery == trimmed
         _uiState.update {
             it.copy(
                 query = trimmed,
@@ -136,14 +142,59 @@ class SearchViewModel @Inject constructor(
                 importedPlaylistId = null,
             )
         }
-        startSearch(trimmed, _uiState.value.tab, recordHistory = true, clearResults = true)
+        startSearch(
+            trimmed,
+            _uiState.value.tab,
+            recordHistory = true,
+            clearResults = !preserveCurrentResults,
+        )
     }
 
-    /** Only explicit searches and song selections belong in the recent-search list. */
-    fun recordCurrentQuery() {
-        val trimmed = _uiState.value.submittedQuery.trim()
-        if (trimmed.length < 2) return
-        viewModelScope.launch { libraryRepository.recordSearch(trimmed) }
+    fun recordSong(song: Song) {
+        recordRecentItem(
+            SearchHistoryItem(
+                id = "song:${song.id}",
+                type = SearchHistoryType.SONG,
+                title = song.title,
+                subtitle = song.displayArtist,
+                thumbnailUrl = song.thumbnailUrl,
+                targetUrl = song.url,
+                videoId = song.id,
+                durationMs = song.durationMs,
+            ),
+        )
+    }
+
+    fun recordArtist(artist: ArtistSummary) {
+        recordRecentItem(
+            SearchHistoryItem(
+                id = "artist:${artist.url}",
+                type = SearchHistoryType.ARTIST,
+                title = artist.name,
+                thumbnailUrl = artist.thumbnailUrl,
+                targetUrl = artist.url,
+            ),
+        )
+    }
+
+    fun recordAlbum(album: PlaylistSummary) {
+        recordRecentItem(
+            SearchHistoryItem(
+                id = "album:${album.url}",
+                type = SearchHistoryType.ALBUM,
+                title = album.name,
+                subtitle = album.uploader,
+                thumbnailUrl = album.thumbnailUrl,
+                targetUrl = album.url,
+            ),
+        )
+    }
+
+    private fun recordRecentItem(item: SearchHistoryItem) {
+        val query = _uiState.value.submittedQuery
+        viewModelScope.launch {
+            libraryRepository.recordSearchItem(item, replaceQuery = query)
+        }
     }
 
     fun selectTab(tab: SearchTab) {
@@ -193,6 +244,7 @@ class SearchViewModel @Inject constructor(
     fun clearQuery() {
         searchJob?.cancel()
         localSearchJob?.cancel()
+        artistSearchJob?.cancel()
         session = null
         _uiState.update {
             it.copy(
@@ -211,8 +263,8 @@ class SearchViewModel @Inject constructor(
         }
     }
 
-    fun deleteHistory(query: String) {
-        viewModelScope.launch { libraryRepository.deleteSearch(query) }
+    fun deleteHistory(item: SearchHistoryItem) {
+        viewModelScope.launch { libraryRepository.deleteSearch(item.id) }
     }
 
     fun clearHistory() {
@@ -274,7 +326,11 @@ class SearchViewModel @Inject constructor(
         clearResults: Boolean,
     ) {
         searchJob?.cancel()
-        localSearchJob?.cancel()
+        val preserveLocalSearch = !clearResults &&
+            tab == SearchTab.SONGS &&
+            _uiState.value.submittedQuery == query
+        if (!preserveLocalSearch) localSearchJob?.cancel()
+        artistSearchJob?.cancel()
         session = null
         _uiState.update {
             it.copy(
@@ -287,7 +343,7 @@ class SearchViewModel @Inject constructor(
                 artists = if (clearResults) emptyList() else it.artists,
             )
         }
-        launchLocalSearch(query, tab)
+        if (!preserveLocalSearch) launchLocalSearch(query, tab)
         searchJob = viewModelScope.launch {
             performSearch(query, tab, recordHistory)
         }
@@ -312,43 +368,42 @@ class SearchViewModel @Inject constructor(
     }
 
     private suspend fun performSearch(query: String, tab: SearchTab, recordHistory: Boolean) {
-        if (recordHistory) libraryRepository.recordSearch(query)
         try {
-            val localSongs = if (tab == SearchTab.SONGS) {
-                try {
-                    libraryRepository.searchLocalSongs(query)
-                } catch (error: kotlinx.coroutines.CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            } else {
-                emptyList()
-            }
+            if (recordHistory) libraryRepository.recordSearch(query)
             val newSession = musicRepository.search(query, tab)
             session = newSession
             val page = newSession.loadMore()
-            val artists = if (tab == SearchTab.SONGS) {
-                searchArtistMatches(query)
-            } else {
-                page.artists
-            }
             if (_uiState.value.submittedQuery != query || _uiState.value.tab != tab) return
             _uiState.update {
                 it.copy(
                     songs = if (tab == SearchTab.SONGS) {
-                        mergeSearchSongs(localSongs, page.songs)
+                        mergeSearchSongs(it.songs, page.songs)
                     } else {
                         page.songs
                     },
                     playlists = page.playlists,
-                    artists = artists,
+                    artists = mergeArtistSummaries(it.artists, page.artists),
                     hasMore = page.hasMore,
                     isLoading = false,
                     error = null,
                 )
             }
-        } catch (error: Throwable) {
+            if (tab == SearchTab.SONGS) {
+                artistSearchJob?.cancel()
+                artistSearchJob = viewModelScope.launch {
+                    val artists = searchArtistMatches(query)
+                    if (_uiState.value.submittedQuery == query &&
+                        _uiState.value.tab == SearchTab.SONGS
+                    ) {
+                        _uiState.update {
+                            it.copy(artists = mergeArtistSummaries(it.artists, artists))
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             if (_uiState.value.submittedQuery != query || _uiState.value.tab != tab) return
             _uiState.update {
                 it.copy(isLoading = false, hasMore = false, error = error.userMessage())
@@ -362,7 +417,7 @@ class SearchViewModel @Inject constructor(
                 .loadMore()
                 .artists
                 .take(MAX_INLINE_ARTISTS)
-        } catch (error: kotlinx.coroutines.CancellationException) {
+        } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             emptyList()
@@ -383,3 +438,10 @@ class SearchViewModel @Inject constructor(
 /** Local matches stay first so a downloaded song is never displaced by the remote page. */
 internal fun mergeSearchSongs(local: List<Song>, remote: List<Song>): List<Song> =
     (local + remote).distinctBy { it.id }
+
+private fun mergeArtistSummaries(
+    existing: List<ArtistSummary>,
+    additional: List<ArtistSummary>,
+): List<ArtistSummary> = (existing + additional)
+    .distinctBy { it.url }
+    .take(3)

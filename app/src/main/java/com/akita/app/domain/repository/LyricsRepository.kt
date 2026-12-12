@@ -12,7 +12,11 @@ interface LyricsRepository {
      * Returns cached lyrics, or fetches from LRCLIB when [forceRefresh] is true or nothing is
      * cached. Songs with no match come back as [Lyrics.unavailable].
      */
-    suspend fun getLyrics(song: Song, forceRefresh: Boolean = false): Lyrics
+    suspend fun getLyrics(
+        song: Song,
+        forceRefresh: Boolean = false,
+        includeTranslation: Boolean = true,
+    ): Lyrics
 
     suspend fun setOffset(songId: String, offsetMs: Long)
     suspend fun clear(songId: String)

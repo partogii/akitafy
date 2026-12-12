@@ -7,7 +7,6 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
-import com.akita.app.core.userMessage
 import com.akita.app.data.download.DownloadFiles
 import com.akita.app.data.download.DownloadWorker
 import com.akita.app.data.local.DownloadDao
@@ -20,9 +19,7 @@ import com.akita.app.domain.model.DownloadItem
 import com.akita.app.domain.model.DownloadStatus
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.DownloadRepository
-import com.akita.app.domain.repository.MusicRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -38,7 +35,6 @@ class DownloadRepositoryImpl @Inject constructor(
     @ApplicationContext private val context: Context,
     private val downloadDao: DownloadDao,
     private val songDao: SongDao,
-    private val musicRepository: MusicRepository,
     private val workManager: WorkManager,
 ) : DownloadRepository {
 
@@ -131,35 +127,10 @@ class DownloadRepositoryImpl @Inject constructor(
 
     override suspend fun defaultQuality(): AudioQuality = AudioQuality.HIGH
 
-    private suspend fun enqueue(song: Song) {
-        val stream = try {
-            musicRepository.resolveDownloadStream(song.id)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            val message = error.userMessage()
-            val failed = downloadDao.get(song.id)?.copy(
-                status = DownloadStatus.FAILED,
-                progress = 0,
-                bytes = 0L,
-                audioPath = null,
-                error = message,
-                completedAt = null,
-            ) ?: DownloadEntity(
-                songId = song.id,
-                status = DownloadStatus.FAILED,
-                quality = AudioQuality.HIGH,
-                error = message,
-            )
-            downloadDao.upsert(failed)
-            return
-        }
+    private fun enqueue(song: Song) {
         val data = Data.Builder()
             .putString(DownloadWorker.KEY_SONG, json.encodeToString(Song.serializer(), song))
             .putString(DownloadWorker.KEY_QUALITY, AudioQuality.HIGH.name)
-            .putString(DownloadWorker.KEY_URL, stream.url)
-            .putString(DownloadWorker.KEY_MIME_TYPE, stream.mimeType)
-            .putLong(DownloadWorker.KEY_CONTENT_LENGTH, stream.contentLength ?: -1L)
             .build()
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(data)

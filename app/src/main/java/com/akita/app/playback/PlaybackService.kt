@@ -30,6 +30,7 @@ import com.akita.app.domain.model.AppSettings
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LibraryRepository
 import com.akita.app.domain.repository.MusicRepository
+import com.akita.app.domain.util.rankRelatedSongs
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
@@ -44,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.util.Log
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
@@ -60,6 +62,7 @@ class PlaybackService : MediaSessionService() {
     @Inject lateinit var settingsRepository: com.akita.app.domain.repository.SettingsRepository
     @Inject lateinit var musicRepository: MusicRepository
     @Inject lateinit var playbackMessages: PlaybackMessages
+    @Inject lateinit var streamAudioCache: StreamAudioCache
 
     private lateinit var player: ExoPlayer
     private lateinit var mediaSession: MediaSession
@@ -79,6 +82,8 @@ class PlaybackService : MediaSessionService() {
     /** The song id for which we have already queued related tracks, to avoid duplicate fetches. */
     private var queuedRelatedFor: String? = null
     private var queueRelatedJob: Job? = null
+    private var streamPrefetchJob: Job? = null
+    private var streamPrefetchId: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -97,15 +102,22 @@ class PlaybackService : MediaSessionService() {
 
     private fun buildPlayer(): ExoPlayer {
         val upstream = DefaultDataSource.Factory(this)
-        val resolving = ResolvingDataSource.Factory(upstream) { dataSpec ->
+        val cachedUpstream = streamAudioCache.dataSourceFactory(upstream)
+        val resolving = ResolvingDataSource.Factory(cachedUpstream) { dataSpec ->
             val videoId = dataSpec.uri.lastPathSegment
                 ?: throw IOException("Invalid stream URI: ${dataSpec.uri}")
             val local = kotlinx.coroutines.runBlocking { downloadRepository.localAudioPath(videoId) }
             if (local != null) {
                 // Downloaded songs always play from the file stored in Room, never from YouTube.
-                dataSpec.withUri(Uri.fromFile(File(local)))
+                dataSpec.buildUpon()
+                    .setUri(Uri.fromFile(File(local)))
+                    .setKey("akita-local-$videoId")
+                    .build()
             } else {
-                dataSpec.withUri(streamUrlProvider.resolveBlocking(videoId).toUri())
+                dataSpec.buildUpon()
+                    .setUri(streamUrlProvider.resolveBlocking(videoId).toUri())
+                    .setKey(streamUrlProvider.cacheKey(videoId))
+                    .build()
             }
         }
         val mediaSourceFactory = DefaultMediaSourceFactory(resolving)
@@ -142,9 +154,8 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
-        }
+        // Stop playback when app is closed from recent tasks
+        stopSelf()
     }
 
     override fun onDestroy() {
@@ -394,6 +405,7 @@ class PlaybackService : MediaSessionService() {
                 queueRelatedJob = null
             } else {
                 player.currentMediaItem?.toSongOrNull()?.let(::scheduleQueueRelatedForCurrent)
+                prefetchNext()
             }
         }
 
@@ -443,9 +455,26 @@ class PlaybackService : MediaSessionService() {
 
     private fun prefetchNext() {
         val nextIndex = player.currentMediaItemIndex + 1
-        if (nextIndex in 0 until player.mediaItemCount) {
-            val nextId = player.getMediaItemAt(nextIndex).mediaId
-            scope.launch { streamUrlProvider.prefetch(nextId) }
+        if (nextIndex !in 0 until player.mediaItemCount) return
+        val nextId = player.getMediaItemAt(nextIndex).mediaId
+        if (streamPrefetchId == nextId && streamPrefetchJob?.isActive == true) return
+        streamPrefetchJob?.cancel()
+        streamPrefetchId = nextId
+        streamPrefetchJob = scope.launch {
+            try {
+                if (downloadRepository.localAudioPath(nextId) == null) {
+                    streamUrlProvider.prefetch(nextId)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not prebuffer the next track.", error)
+            } finally {
+                if (streamPrefetchId == nextId) {
+                    streamPrefetchId = null
+                    streamPrefetchJob = null
+                }
+            }
         }
     }
 
@@ -514,6 +543,7 @@ class PlaybackService : MediaSessionService() {
             }
             player.addMediaItems(toQueue.map { it.toMediaItem() })
             scheduleSave()
+            prefetchNext()
         }
     }
 
@@ -571,4 +601,8 @@ class PlaybackService : MediaSessionService() {
         } catch (_: Exception) {
             null
         }
+
+    private companion object {
+        const val TAG = "AkitafyPlayback"
+    }
 }

@@ -1,21 +1,26 @@
 package com.akita.app.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.Button
@@ -26,11 +31,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -43,8 +50,8 @@ import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
-import com.akita.app.R
 import com.akita.app.domain.model.Song
+import com.akita.app.R
 import com.akita.app.ui.theme.AkitafyRed
 import com.akita.app.ui.theme.AkitafyRedBright
 import com.akita.app.ui.theme.Surface2
@@ -58,7 +65,7 @@ fun AkitafyWordmark(
         if (showIcon) {
             Box(
                 modifier = Modifier
-                    .size(30.dp)
+                    .size(36.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(AkitafyRed),
                 contentAlignment = Alignment.Center,
@@ -262,6 +269,77 @@ fun SongListRowDivider() {
             .fillMaxWidth()
             .height(0.5.dp)
             .background(MaterialTheme.colorScheme.outlineVariant),
+    )
+}
+
+@Composable
+fun SongRowSkeleton(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ShimmerBlock(Modifier.size(52.dp), RoundedCornerShape(8.dp))
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            ShimmerBlock(Modifier.fillMaxWidth(0.65f).height(14.dp), RoundedCornerShape(7.dp))
+            ShimmerBlock(Modifier.fillMaxWidth(0.42f).height(11.dp), RoundedCornerShape(6.dp))
+        }
+    }
+}
+
+@Composable
+fun SongCardSkeleton() {
+    Column(Modifier.width(146.dp)) {
+        ShimmerBlock(Modifier.size(146.dp), RoundedCornerShape(14.dp))
+        Spacer(Modifier.height(9.dp))
+        ShimmerBlock(Modifier.fillMaxWidth(0.8f).height(14.dp), RoundedCornerShape(7.dp))
+        Spacer(Modifier.height(6.dp))
+        ShimmerBlock(Modifier.fillMaxWidth(0.56f).height(11.dp), RoundedCornerShape(6.dp))
+    }
+}
+
+@Composable
+fun AlbumHeaderSkeleton(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        ShimmerBlock(Modifier.size(112.dp), RoundedCornerShape(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            ShimmerBlock(Modifier.fillMaxWidth(0.9f).height(22.dp), RoundedCornerShape(8.dp))
+            ShimmerBlock(Modifier.fillMaxWidth(0.6f).height(14.dp), RoundedCornerShape(7.dp))
+            ShimmerBlock(Modifier.fillMaxWidth(0.42f).height(14.dp), RoundedCornerShape(7.dp))
+        }
+    }
+}
+
+@Composable
+private fun ShimmerBlock(modifier: Modifier, shape: RoundedCornerShape) {
+    val transition = rememberInfiniteTransition(label = "skeleton-shimmer")
+    val offset by transition.animateFloat(
+        initialValue = -500f,
+        targetValue = 900f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1_100, easing = LinearEasing),
+        ),
+        label = "skeleton-shimmer-offset",
+    )
+    val base = MaterialTheme.colorScheme.surfaceVariant
+    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+    Box(
+        modifier = modifier.background(
+            brush = Brush.linearGradient(
+                colors = listOf(base, highlight, base),
+                start = Offset(offset, 0f),
+                end = Offset(offset + 500f, 300f),
+            ),
+            shape = shape,
+        ),
     )
 }
 

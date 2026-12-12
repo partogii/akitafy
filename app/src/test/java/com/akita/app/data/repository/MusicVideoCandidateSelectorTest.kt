@@ -27,8 +27,8 @@ class MusicVideoCandidateSelectorTest {
             song = song,
             candidates = listOf(
                 candidate("topic", "Artist - Song (Official Music Video)", artist = "Artist - Topic"),
-                candidate("too-long", "Artist - Song (Official Music Video)", durationMs = song.durationMs + 61_000),
-                candidate("valid-intro", "Artist - Song (Official Music Video)", durationMs = song.durationMs + 60_000),
+                candidate("too-long", "Artist - Song (Official Music Video)", durationMs = song.durationMs + 91_000),
+                candidate("valid-intro", "Artist - Song (Official Music Video)", durationMs = song.durationMs + 90_000),
             ),
         )
 
@@ -108,6 +108,36 @@ class MusicVideoCandidateSelectorTest {
     }
 
     @Test
+    fun acceptsCommonOfficialVideoSuffixFormats() {
+        val selected = selectMusicVideoCandidate(
+            song = song,
+            candidates = listOf(
+                candidate(
+                    id = "suffix",
+                    title = "Artist - Song - Official Video HD",
+                ),
+            ),
+        )
+
+        assertEquals("suffix", selected?.id)
+    }
+
+    @Test
+    fun acceptsParenthesizedMusicVideoMarkerWithoutArtistInTitle() {
+        val selected = selectMusicVideoCandidate(
+            song = song,
+            candidates = listOf(
+                candidate(
+                    id = "mv",
+                    title = "Song (M/V)",
+                ),
+            ),
+        )
+
+        assertEquals("mv", selected?.id)
+    }
+
+    @Test
     fun acceptsMultiWordTitleWhenArtistAlsoMatches() {
         val longSong = song.copy(title = "Midnight City Lights", artist = "Neon Artist")
         val selected = selectMusicVideoCandidate(
@@ -117,6 +147,43 @@ class MusicVideoCandidateSelectorTest {
                     id = "official",
                     title = "Neon Artist - Midnight City Lights (Official Video)",
                     artist = "Neon Artist",
+                ),
+            ),
+        )
+
+        assertEquals("official", selected?.id)
+    }
+
+    @Test
+    fun matchesAFeaturedArtistUsingThePrimaryArtistCredit() {
+        val collaborativeSong = song.copy(
+            title = "Am I Dreaming",
+            artist = "Metro Boomin, A\$AP Rocky, Roisee",
+        )
+        val selected = selectMusicVideoCandidate(
+            song = collaborativeSong,
+            candidates = listOf(
+                candidate(
+                    id = "official",
+                    title = "Am I Dreaming (Official Music Video)",
+                    artist = "Metro Boomin",
+                ),
+            ),
+        )
+
+        assertEquals("official", selected?.id)
+    }
+
+    @Test
+    fun canSelectAnExactOfficialVideoWhenDurationIsUnavailable() {
+        val songWithoutDuration = song.copy(durationMs = 0L)
+        val selected = selectMusicVideoCandidate(
+            song = songWithoutDuration,
+            candidates = listOf(
+                candidate(
+                    id = "official",
+                    title = "Artist - Song (Official Music Video)",
+                    durationMs = 0L,
                 ),
             ),
         )

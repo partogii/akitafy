@@ -119,6 +119,8 @@ dependencies {
     implementation(libs.media3.session)
     implementation(libs.media3.common)
     implementation(libs.media3.ui)
+    implementation(libs.media3.datasource)
+    implementation(libs.media3.database)
 
     implementation(libs.coil.compose)
     implementation(libs.androidx.palette)

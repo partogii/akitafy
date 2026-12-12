@@ -3,8 +3,8 @@ package com.akita.app.ui.screens.artist
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.akita.app.core.userMessage
-import com.akita.app.domain.model.PlaylistSummary
 import com.akita.app.domain.model.SearchTab
+import com.akita.app.domain.model.PlaylistSummary
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.MusicRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -71,6 +71,7 @@ class ArtistViewModel @Inject constructor(
             if (!page.hasMore) return@repeat
         }
         val normalizedArtist = normalize(artist)
+
         return albums.distinctBy(PlaylistSummary::url).filter { album ->
             val albumArtist = normalize(album.uploader.orEmpty())
             albumArtist.contains(normalizedArtist) || normalize(album.name).contains(normalizedArtist)

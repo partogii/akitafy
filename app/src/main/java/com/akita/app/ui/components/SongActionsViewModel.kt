@@ -31,7 +31,14 @@ class SongActionsViewModel @Inject constructor(
         downloadRepository.observeDownload(songId)
 
     fun toggleLike(song: Song, currentlyLiked: Boolean) {
-        viewModelScope.launch { libraryRepository.setLiked(song, !currentlyLiked) }
+        viewModelScope.launch {
+            // Toggle like status
+            libraryRepository.setLiked(song, !currentlyLiked)
+            // If liking the song (not unliking), also download it
+            if (!currentlyLiked) {
+                downloadRepository.download(song)
+            }
+        }
     }
 
     fun addToPlaylist(playlistId: Long, song: Song) {

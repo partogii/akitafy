@@ -37,3 +37,53 @@ data class VideoPlaybackStream(
 )
 
 data class Suggestion(val text: String, val fromHistory: Boolean = false)
+
+enum class SearchHistoryType {
+    QUERY,
+    SONG,
+    ARTIST,
+    ALBUM,
+}
+
+data class SearchHistoryItem(
+    val id: String,
+    val type: SearchHistoryType,
+    val title: String,
+    val subtitle: String? = null,
+    val thumbnailUrl: String? = null,
+    val targetUrl: String? = null,
+    val videoId: String? = null,
+    val durationMs: Long? = null,
+    val timestamp: Long = System.currentTimeMillis(),
+) {
+    fun asSongOrNull(): Song? {
+        if (type != SearchHistoryType.SONG || videoId.isNullOrBlank()) return null
+        return Song(
+            id = videoId,
+            title = title,
+            artist = subtitle.orEmpty(),
+            durationMs = durationMs ?: 0L,
+            thumbnailUrl = thumbnailUrl,
+            url = targetUrl ?: "https://www.youtube.com/watch?v=$videoId",
+        )
+    }
+
+    fun asArtistOrNull(): ArtistSummary? {
+        if (type != SearchHistoryType.ARTIST || targetUrl.isNullOrBlank()) return null
+        return ArtistSummary(
+            name = title,
+            url = targetUrl,
+            thumbnailUrl = thumbnailUrl,
+        )
+    }
+
+    fun asAlbumOrNull(): PlaylistSummary? {
+        if (type != SearchHistoryType.ALBUM || targetUrl.isNullOrBlank()) return null
+        return PlaylistSummary(
+            url = targetUrl,
+            name = title,
+            uploader = subtitle,
+            thumbnailUrl = thumbnailUrl,
+        )
+    }
+}

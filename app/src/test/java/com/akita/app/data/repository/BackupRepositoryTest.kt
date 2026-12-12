@@ -2,6 +2,7 @@ package com.akita.app.data.repository
 
 import com.akita.app.domain.model.Playlist
 import com.akita.app.domain.model.PlaylistWithSongs
+import com.akita.app.domain.model.SearchHistoryItem
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LibraryRepository
 import kotlinx.coroutines.flow.Flow
@@ -162,8 +163,9 @@ class BackupRepositoryTest {
         override suspend fun removeRecentlyPlayed(songId: String) = Unit
 
   override suspend fun recentlyPlayedIds(days: Int): List<String> = emptyList()
-        override fun observeSearchHistory(limit: Int): Flow<List<String>> = MutableStateFlow(emptyList())
+        override fun observeSearchHistory(limit: Int): Flow<List<SearchHistoryItem>> = MutableStateFlow(emptyList())
         override suspend fun recordSearch(query: String) = Unit
+        override suspend fun recordSearchItem(item: SearchHistoryItem, replaceQuery: String?) = Unit
         override suspend fun deleteSearch(query: String) = Unit
         override suspend fun clearSearchHistory() = Unit
     }

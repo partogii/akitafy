@@ -39,7 +39,7 @@ import com.akita.app.data.local.entity.SongEntity
         UserBehaviorEntity::class,
         MusicVideoCacheEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -124,6 +124,22 @@ abstract class AkitaDatabase : RoomDatabase() {
                 db.execSQL(
                     "ALTER TABLE music_video_cache ADD COLUMN version INTEGER NOT NULL DEFAULT 0"
                 )
+            }
+        }
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE search_history ADD COLUMN type TEXT NOT NULL DEFAULT 'QUERY'"
+                )
+                db.execSQL(
+                    "ALTER TABLE search_history ADD COLUMN title TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL("ALTER TABLE search_history ADD COLUMN subtitle TEXT")
+                db.execSQL("ALTER TABLE search_history ADD COLUMN thumbnailUrl TEXT")
+                db.execSQL("ALTER TABLE search_history ADD COLUMN targetUrl TEXT")
+                db.execSQL("ALTER TABLE search_history ADD COLUMN videoId TEXT")
+                db.execSQL("ALTER TABLE search_history ADD COLUMN durationMs INTEGER")
             }
         }
     }

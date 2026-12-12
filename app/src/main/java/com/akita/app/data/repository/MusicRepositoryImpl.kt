@@ -19,6 +19,7 @@ import com.akita.app.domain.util.TitleCleaner
 import com.akita.app.domain.repository.MusicRepository
 import com.akita.app.domain.repository.SettingsRepository
 import com.akita.app.domain.source.SearchSession
+import com.akita.app.domain.util.rankRelatedSongs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import javax.inject.Inject
@@ -130,36 +131,45 @@ class MusicRepositoryImpl @Inject constructor(
     }
 
     override suspend fun recommendationsFor(seed: Song, limit: Int): List<Song> {
-        val recommendations = LinkedHashMap<String, Song>()
-        runCatching { newPipeSource.relatedSongs(seed.id, limit) }
-            .getOrDefault(emptyList())
-            .filter { it.id != seed.id }
-            .forEach { recommendations[it.id] = it }
-        if (recommendations.size >= limit) return recommendations.values.take(limit)
-
-        val key = settingsRepository.settings.first().lastFmApiKey
-        if (key.isBlank()) return recommendations.values.take(limit)
-        val remaining = (limit - recommendations.size).coerceAtLeast(1)
-        val fallback = runCatching {
-            lastFmClient.recommendations(
-                artist = seed.displayArtist,
-                track = seed.title,
-                apiKey = key,
-                limit = remaining * 2,
-            )
-        }.getOrDefault(emptyList())
-        fallback.forEach { suggestion ->
-            if (recommendations.size >= limit || suggestion.searchQuery.isBlank()) return@forEach
-            val match = runCatching {
-                newPipeSource.search(suggestion.searchQuery, SearchTab.SONGS)
-                    .loadMore()
-                    .songs
-                    .firstOrNull()
-            }.getOrNull()
-            if (match != null && match.id != seed.id) recommendations[match.id] = match
+        if (limit <= 0) return emptyList()
+        val settings = settingsRepository.settings.first()
+        val lastFmEnabled = settings.lastFmApiKey.isNotBlank()
+        val lastFm = if (lastFmEnabled) {
+            bestEffortSongs { lastFmSimilarSongs(seed, limit) }
+        } else {
+            emptyList()
         }
-        return recommendations.values.take(limit)
+        val similarArtists = if (lastFmEnabled && seed.artist.isNotBlank()) {
+            bestEffortSongs { songsFromSimilarArtists(seed, limit) }
+        } else {
+            emptyList()
+        }
+        val artistQuery = TitleCleaner.cleanArtist(seed.artist).takeIf { seed.artist.isNotBlank() }
+        val artistSongs = artistQuery?.let { query ->
+            bestEffortSongs { searchMusicSongs(query, limit.coerceAtMost(12)) }
+        }.orEmpty()
+        val genreSongs = bestEffortSongs {
+            val genre = genreFor(seed) ?: return@bestEffortSongs emptyList()
+            songsForGenre(genre, limit.coerceAtMost(12))
+        }
+        return rankRelatedSongs(
+            current = seed,
+            lastFm = lastFm,
+            similarArtists = similarArtists,
+            musicSearch = artistSongs,
+            genreSongs = genreSongs,
+            excludedIds = emptySet(),
+        ).take(limit)
     }
+
+    private suspend fun bestEffortSongs(block: suspend () -> List<Song>): List<Song> =
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
 
     override suspend fun lastFmSimilarSongs(seed: Song, limit: Int): List<Song> {
         val key = settingsRepository.settings.first().lastFmApiKey
@@ -267,23 +277,26 @@ class MusicRepositoryImpl @Inject constructor(
         song: Song,
         excludeVideoId: String? = null,
     ): Song? {
-        val query = listOf(TitleCleaner.cleanArtist(song.artist), TitleCleaner.cleanTitle(song.title), "official music video")
+        val artist = TitleCleaner.cleanArtist(song.artist)
+        val title = TitleCleaner.cleanTitle(song.title)
+        val queries = listOf(
+            listOf(artist, title, "official music video"),
+            listOf(title, artist, "official video"),
+            listOf(artist, title),
+        ).map { parts -> parts.filter(String::isNotBlank).joinToString(" ") }
             .filter(String::isNotBlank)
-            .joinToString(" ")
-        val session = search(query, SearchTab.VIDEOS)
-        val candidates = mutableListOf<Song>()
-        var pagesLoaded = 0
-        var hasMore = true
-        while (hasMore && pagesLoaded < MAX_MUSIC_VIDEO_SEARCH_PAGES) {
-            val page = session.loadMore()
-            candidates += page.songs
-            hasMore = page.hasMore
-            pagesLoaded++
+            .distinct()
+
+        for (query in queries) {
+            val session = search(query, SearchTab.VIDEOS)
+            val candidates = loadVideoCandidatePages(session, MAX_MUSIC_VIDEO_SEARCH_PAGES)
+            val selected = selectMusicVideoCandidate(
+                song,
+                candidates.filter { it.id != excludeVideoId }.distinctBy(Song::id),
+            )
+            if (selected != null) return selected
         }
-        return selectMusicVideoCandidate(
-            song,
-            candidates.filter { it.id != excludeVideoId }.distinctBy(Song::id),
-        )
+        return null
     }
 
     override suspend fun trending(limit: Int): List<Song> {
@@ -310,4 +323,19 @@ class MusicRepositoryImpl @Inject constructor(
 
     private fun normalizeMusicArtist(value: String): String =
         value.lowercase(java.util.Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]"), "")
+}
+
+internal suspend fun loadVideoCandidatePages(
+    session: SearchSession,
+    maxPages: Int,
+): List<Song> {
+    if (maxPages <= 0) return emptyList()
+    val candidates = mutableListOf<Song>()
+    var pagesLoaded = 0
+    do {
+        val page = session.loadMore()
+        candidates += page.songs
+        pagesLoaded++
+    } while (session.hasMore && pagesLoaded < maxPages)
+    return candidates
 }

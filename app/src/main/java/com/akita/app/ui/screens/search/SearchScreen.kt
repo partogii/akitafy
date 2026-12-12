@@ -70,11 +70,14 @@ import com.akita.app.core.openInBrave
 import com.akita.app.core.shareSong
 import com.akita.app.domain.model.ArtistSummary
 import com.akita.app.domain.model.PlaylistSummary
+import com.akita.app.domain.model.SearchHistoryItem
+import com.akita.app.domain.model.SearchHistoryType
 import com.akita.app.domain.model.SearchTab
 import com.akita.app.domain.model.Song
 import com.akita.app.ui.components.EmptyState
 import com.akita.app.ui.components.SongActionsSheet
 import com.akita.app.ui.components.SongRow
+import com.akita.app.ui.components.SongRowSkeleton
 import com.akita.app.ui.player.PlayerViewModel
 
 @Composable
@@ -120,6 +123,25 @@ fun SearchScreen(
                     keyboard?.hide()
                     viewModel.submit(query)
                 },
+                onOpenItem = { item ->
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    when (item.type) {
+                        SearchHistoryType.QUERY -> viewModel.submit(item.title)
+                        SearchHistoryType.SONG -> item.asSongOrNull()?.let { song ->
+                            viewModel.recordSong(song)
+                            playerViewModel.playSong(song)
+                        }
+                        SearchHistoryType.ARTIST -> item.asArtistOrNull()?.let { artist ->
+                            viewModel.recordArtist(artist)
+                            onOpenArtist(artist)
+                        }
+                        SearchHistoryType.ALBUM -> item.asAlbumOrNull()?.let { album ->
+                            viewModel.recordAlbum(album)
+                            onOpenAlbum(album)
+                        }
+                    }
+                },
                 onDelete = viewModel::deleteHistory,
                 onClear = viewModel::clearHistory,
             )
@@ -138,14 +160,29 @@ fun SearchScreen(
                     onRetry = viewModel::retry,
                     onLoadMore = viewModel::loadMore,
                     onPlaySong = { song ->
-                        viewModel.recordCurrentQuery()
-                        // Radio mode: start with this song only; autoplay then picks related/similar.
-                        playerViewModel.playSong(song)
+                        viewModel.recordSong(song)
+                        // When user clicks song title, go to album detail screen
+                        // using the artist name to find the album
+                        onOpenAlbum(
+                            com.akita.app.domain.model.PlaylistSummary(
+                                url = song.url,
+                                name = song.title,
+                                uploader = song.artist,
+                                thumbnailUrl = song.thumbnailUrl,
+                                itemCount = 1
+                            )
+                        )
                     },
                     onSongOptions = { actionsSong = it },
                     onImportPlaylist = viewModel::importPlaylist,
-                    onOpenArtist = onOpenArtist,
-                    onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = { artist ->
+                        viewModel.recordArtist(artist)
+                        onOpenArtist(artist)
+                    },
+                    onOpenAlbum = { album ->
+                        viewModel.recordAlbum(album)
+                        onOpenAlbum(album)
+                    },
                     onClearQuery = viewModel::clearQuery,
                 )
             }
@@ -293,12 +330,10 @@ private fun SearchResults(
     }
 
     when {
-        state.isLoading && state.songs.isEmpty() && state.playlists.isEmpty() && state.artists.isEmpty() -> Box(
-            Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-        }
+        state.isLoading && state.songs.isEmpty() && state.playlists.isEmpty() && state.artists.isEmpty() ->
+            Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+                repeat(6) { SongRowSkeleton() }
+            }
 
         state.error != null &&
             state.songs.isEmpty() &&
@@ -532,11 +567,6 @@ private fun ArtistResultRow(artist: ArtistSummary, onClick: () -> Unit) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = "Artist",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
@@ -544,16 +574,17 @@ private fun ArtistResultRow(artist: ArtistSummary, onClick: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryAndEmpty(
-    history: List<String>,
+    history: List<SearchHistoryItem>,
     onSearch: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    onOpenItem: (SearchHistoryItem) -> Unit,
+    onDelete: (SearchHistoryItem) -> Unit,
     onClear: () -> Unit,
 ) {
     if (history.isEmpty()) {
         EmptyState(
             icon = Icons.Rounded.Search,
             title = "Search the entire YouTube catalog",
-            message = "Songs, artists, albums, videos and playlists. Results are powered by NewPipeExtractor, no account needed.",
+            message = "Search the entire YouTube catalog",
         )
         return
     }
@@ -574,32 +605,68 @@ private fun HistoryAndEmpty(
                 TextButton(onClick = onClear) { Text("Clear") }
             }
         }
-        items(history, key = { it }) { query ->
+        items(history, key = { it.id }) { item ->
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .combinedClickable(
-                        onClick = { onSearch(query) },
-                        onLongClick = { onDelete(query) },
+                        onClick = {
+                            if (item.type == SearchHistoryType.QUERY) {
+                                onSearch(item.title)
+                            } else {
+                                onOpenItem(item)
+                            }
+                        },
+                        onLongClick = { onDelete(item) },
                     )
                     .padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    Icons.Rounded.History,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = query,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton(onClick = { onDelete(query) }) {
+                if (!item.thumbnailUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.thumbnailUrl,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    Icon(
+                        Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = when (item.type) {
+                            SearchHistoryType.QUERY -> "Search"
+                            SearchHistoryType.SONG -> item.subtitle
+                                ?.takeIf(String::isNotBlank)
+                                ?.let { it }
+                                ?: ""
+                            SearchHistoryType.ARTIST -> ""
+                            SearchHistoryType.ALBUM -> item.subtitle
+                                ?.takeIf(String::isNotBlank)
+                                ?.let { it }
+                                ?: ""
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = { onDelete(item) }) {
                     Icon(
                         Icons.Rounded.Close,
                         contentDescription = "Remove",

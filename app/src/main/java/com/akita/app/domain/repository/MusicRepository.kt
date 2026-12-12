@@ -20,6 +20,7 @@ interface MusicRepository {
     suspend fun relatedSongs(videoId: String, limit: Int = 20): List<Song>
     /** Searches YouTube Music's Songs filter directly, without falling back to general video search. */
     suspend fun searchMusicSongs(query: String, limit: Int = 30): List<Song>
+    /** Music-only recommendations from similar tracks/artists and Music Songs searches. */
     suspend fun recommendationsFor(seed: Song, limit: Int = 20): List<Song>
 
     /** Resolves a normalized genre for the song, or null when no genre is known. */

@@ -379,7 +379,7 @@ fun SettingsScreen(
         item {
             SwitchRow(
                 title = "Check for updates automatically",
-                subtitle = "Check GitHub when Akitafy opens. Turn off to stay on this version.",
+                subtitle = "Download new versions automatically; Android will ask before installing.",
                 checked = settings.autoUpdateEnabled,
                 onCheckedChange = viewModel::setAutoUpdateEnabled,
             )
@@ -390,13 +390,14 @@ fun SettingsScreen(
             val updateMessage = updateState.message
             SettingRow(
                 icon = Icons.Rounded.Download,
-                title = "Check for updates now",
+                title = "Check & install updates",
                 subtitle = when {
                     updateState.isChecking -> "Checking GitHub releases…"
+                    updateState.isDownloading -> "Downloading version ${availableUpdate?.version.orEmpty()}…"
                     availableUpdate != null -> "Version ${availableUpdate.version} is available"
                     updateError != null -> updateError
                     updateMessage != null -> updateMessage
-                    else -> "Check the latest Akitafy release"
+                    else -> "Check, download, and install the latest Akitafy release"
                 },
                 onClick = onCheckForUpdates,
             )
