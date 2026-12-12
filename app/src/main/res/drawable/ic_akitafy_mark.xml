@@ -8,8 +8,8 @@
         android:pathData="M30,34 C28.3,34 27,35.3 27,37 L27,71 C27,72.7 28.3,74 30,74 C31.7,74 33,72.7 33,71 L33,37 C33,35.3 31.7,34 30,34 Z" />
     <path
         android:fillColor="#F4EFE7"
-        android:pathData="M36,37 L51,54 L36,71 Z" />
+        android:pathData="M38,37 C36,36 35,37.3 35,39 L35,45 L50,54 L35,63 L35,69 C35,71 36.5,72.5 38.5,71.5 L58,59 L58,49 Z" />
     <path
         android:fillColor="#F4EFE7"
-        android:pathData="M58,37 L87,54 L58,71 Z" />
+        android:pathData="M60,37 C58,36 57,37.3 57,39 L57,69 C57,71.5 58.5,72.5 60.5,71 L88,56 C90,55 90,53 88,52 Z" />
 </vector>

@@ -5,6 +5,7 @@ import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import com.akita.app.core.YouTubeLink
 import com.akita.app.domain.model.Song
 
 enum class RepeatMode(val label: String) {
@@ -70,20 +71,23 @@ fun videoIdFromStreamUri(uri: String): String? {
 
 private const val EXTRA_IS_LIVE = "com.akita.extra.IS_LIVE"
 
-fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
-    .setMediaId(id)
-    .setUri(streamUri(id))
-    .setMediaMetadata(
-        MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setArtworkUri(thumbnailUrl?.toUri())
-            .setDurationMs(durationMs)
-            .setIsPlayable(true)
-            .setExtras(Bundle().apply { putBoolean(EXTRA_IS_LIVE, isLive) })
-            .build(),
-    )
-    .build()
+fun Song.toMediaItem(): MediaItem {
+    val playbackId = YouTubeLink.parseSongVideoId(id, url) ?: id
+    return MediaItem.Builder()
+        .setMediaId(playbackId)
+        .setUri(streamUri(playbackId))
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setArtworkUri(thumbnailUrl?.toUri())
+                .setDurationMs(durationMs)
+                .setIsPlayable(true)
+                .setExtras(Bundle().apply { putBoolean(EXTRA_IS_LIVE, isLive) })
+                .build(),
+        )
+        .build()
+}
 
 fun MediaItem.toSongOrNull(): Song? {
     val videoId = mediaId.takeIf { it.isNotBlank() } ?: return null

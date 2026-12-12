@@ -39,6 +39,24 @@ class YouTubeLinkTest {
     }
 
     @Test
+    fun `uses song URL when a stored song id is not a video id`() {
+        assertEquals(
+            "dQw4w9WgXcQ",
+            YouTubeLink.parseSongVideoId(
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                "https://youtu.be/otherId12345",
+            ),
+        )
+        assertEquals(
+            "dQw4w9WgXcQ",
+            YouTubeLink.parseSongVideoId(
+                "legacy-invalid-id",
+                "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            ),
+        )
+    }
+
+    @Test
     fun `rejects garbage`() {
         assertNull(YouTubeLink.parseVideoId(null))
         assertNull(YouTubeLink.parseVideoId(""))

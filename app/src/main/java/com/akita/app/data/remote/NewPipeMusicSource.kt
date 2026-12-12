@@ -1,6 +1,7 @@
 package com.akita.app.data.remote
 
 import com.akita.app.core.AkitaException
+import com.akita.app.core.YouTubeLink
 import com.akita.app.data.local.toDomain
 import com.akita.app.domain.model.AudioQuality
 import com.akita.app.domain.model.AudioStream
@@ -402,18 +403,13 @@ class NewPipeMusicSource @Inject constructor(
         private const val MAX_IMPORT_SIZE = 500
         private var initialized = false
 
-        private val watchIdPattern = Regex(
-            """(?:v=|/shorts/|youtu\.be/|/embed/|/live/)([A-Za-z0-9_-]{11})""",
-        )
-
-        fun watchUrl(videoId: String) = "https://www.youtube.com/watch?v=$videoId"
-
-        fun parseVideoId(url: String?): String? {
-            if (url.isNullOrBlank()) return null
-            watchIdPattern.find(url)?.let { return it.groupValues[1] }
-            if (url.length == 11 && url.all { it.isLetterOrDigit() || it == '-' || it == '_' }) return url
-            return null
+        fun watchUrl(videoId: String): String {
+            val id = YouTubeLink.parseVideoId(videoId)
+                ?: throw AkitaException.Unavailable("This song has an invalid YouTube video ID.")
+            return YouTubeLink.watchUrl(id)
         }
+
+        fun parseVideoId(url: String?): String? = YouTubeLink.parseVideoId(url)
 
         private fun List<Image>?.bestThumbnail(): String? {
             val images = this?.filter { !it.url.isNullOrBlank() }.orEmpty()

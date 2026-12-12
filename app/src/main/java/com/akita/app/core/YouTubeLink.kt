@@ -19,5 +19,8 @@ object YouTubeLink {
         return null
     }
 
+    fun parseSongVideoId(id: String?, url: String?): String? =
+        parseVideoId(id) ?: parseVideoId(url)
+
     fun watchUrl(videoId: String) = "https://www.youtube.com/watch?v=$videoId"
 }
