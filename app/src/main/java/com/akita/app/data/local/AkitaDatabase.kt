@@ -9,7 +9,10 @@ import com.akita.app.data.local.entity.DownloadEntity
 import com.akita.app.data.local.entity.GenreRecommendationEntity
 import com.akita.app.data.local.entity.LikedSongEntity
 import com.akita.app.data.local.entity.LyricsEntity
+import com.akita.app.data.local.entity.MusicVideoCacheEntity
 import com.akita.app.data.local.entity.PlayEventEntity
+import com.akita.app.data.local.entity.PlayHistoryEntity
+import com.akita.app.data.local.entity.UserBehaviorEntity
 import com.akita.app.data.local.entity.PlaylistEntity
 import com.akita.app.data.local.entity.PlaylistItemEntity
 import com.akita.app.data.local.entity.QueueItemEntity
@@ -32,8 +35,11 @@ import com.akita.app.data.local.entity.SongEntity
         QueueItemEntity::class,
         PlayEventEntity::class,
         GenreRecommendationEntity::class,
+        PlayHistoryEntity::class,
+        UserBehaviorEntity::class,
+        MusicVideoCacheEntity::class,
     ],
-    version = 4,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -46,6 +52,7 @@ abstract class AkitaDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
     abstract fun queueDao(): QueueDao
     abstract fun discoveryDao(): DiscoveryDao
+    abstract fun musicVideoCacheDao(): MusicVideoCacheDao
 
     companion object {
         const val NAME = "akita.db"
@@ -60,6 +67,17 @@ abstract class AkitaDatabase : RoomDatabase() {
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE lyrics ADD COLUMN source TEXT")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS play_history (" +
+                        "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, songId TEXT NOT NULL, playedAt INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_play_history_songId ON play_history (songId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_play_history_playedAt ON play_history (playedAt)")
             }
         }
 
@@ -84,6 +102,27 @@ abstract class AkitaDatabase : RoomDatabase() {
                     "CREATE TABLE IF NOT EXISTS genre_recommendations (" +
                         "genre TEXT NOT NULL, position INTEGER NOT NULL, songsJson TEXT NOT NULL, " +
                         "playCount INTEGER NOT NULL, updatedAt INTEGER NOT NULL, PRIMARY KEY(genre))"
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS user_behavior (" +
+                        "songId TEXT NOT NULL PRIMARY KEY, playCount INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS music_video_cache (" +
+                        "songId TEXT NOT NULL PRIMARY KEY, videoId TEXT)"
+                )
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE music_video_cache ADD COLUMN version INTEGER NOT NULL DEFAULT 0"
                 )
             }
         }

@@ -1,6 +1,5 @@
 package com.akita.app.data.download
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -24,7 +23,6 @@ import com.akita.app.domain.model.AudioQuality
 import com.akita.app.domain.model.DownloadStatus
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LyricsRepository
-import com.akita.app.domain.repository.MusicRepository
 import com.akita.app.domain.util.LrcParser
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -43,7 +41,6 @@ class DownloadWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val downloadDao: DownloadDao,
     private val songDao: SongDao,
-    private val musicRepository: MusicRepository,
     private val lyricsRepository: LyricsRepository,
     private val client: OkHttpClient,
 ) : CoroutineWorker(context, params) {
@@ -52,6 +49,27 @@ class DownloadWorker @AssistedInject constructor(
         context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
     override suspend fun doWork(): Result {
+        try {
+            setForeground(createForegroundInfo())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val payload = inputData.getString(KEY_SONG)
+            val song = payload?.let {
+                runCatching { Json.decodeFromString(Song.serializer(), it) }.getOrNull()
+            }
+            if (song != null) {
+                val quality = AudioQuality.fromName(inputData.getString(KEY_QUALITY))
+                val existing = downloadDao.get(song.id)
+                val message = error.userMessage()
+                markFailed(song.id, quality, existing, message)
+                notificationManager.notify(
+                    id.hashCode(),
+                    buildNotification(song, 0, "Failed. Tap to retry"),
+                )
+            }
+            return Result.failure(workDataOf(KEY_ERROR to error.userMessage()))
+        }
         val payload = inputData.getString(KEY_SONG) ?: return Result.failure()
         val song = runCatching { Json.decodeFromString(Song.serializer(), payload) }.getOrNull()
             ?: return Result.failure()
@@ -61,33 +79,21 @@ class DownloadWorker @AssistedInject constructor(
         val existing = downloadDao.get(song.id)
         downloadDao.setStatus(song.id, DownloadStatus.DOWNLOADING, null)
 
-        val notificationId = song.id.hashCode()
-        createNotificationChannel()
-        val initialNotification = buildNotification(song, 0, "Downloading... 0%")
-        setForeground(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                ForegroundInfo(
-                    notificationId,
-                    initialNotification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
-                )
-            } else {
-                ForegroundInfo(notificationId, initialNotification)
-            },
-        )
+        val notificationId = id.hashCode()
 
         var file: File? = null
         return try {
             // Always take the best audio-only format, preferring m4a over webm. The file is named
             // by song id so DownloadFiles and playback can find it again without a DB round trip.
-            val stream = musicRepository.resolveDownloadStream(song.id)
-            val extension = DownloadFiles.extensionFor(stream.mimeType)
+            val url = inputData.getString(KEY_URL)?.takeIf { it.isNotBlank() }
+                ?: throw AkitaException.Unavailable("Download URL is missing.")
+            val extension = DownloadFiles.extensionFor(inputData.getString(KEY_MIME_TYPE))
             val target = File(DownloadFiles.downloadsDir(applicationContext), "${song.id}.$extension")
             if (target.exists()) target.delete()
             file = target
 
             val request = Request.Builder()
-                .url(stream.url)
+                .url(url)
                 .header("User-Agent", OkHttpDownloader.USER_AGENT)
                 .build()
 
@@ -96,7 +102,10 @@ class DownloadWorker @AssistedInject constructor(
                     throw AkitaException.Http(response.code, "YouTube refused the download.")
                 }
                 val body = response.body ?: throw AkitaException.NoNetwork()
-                val totalBytes = body.contentLength().takeIf { it > 0 } ?: stream.contentLength?.takeIf { it > 0 }
+                val inputContentLength = inputData.getLong(KEY_CONTENT_LENGTH, -1L)
+                val totalBytes = body.contentLength().takeIf { it > 0 }
+                    ?: inputContentLength.takeIf { it > 0 }
+                val indeterminate = totalBytes == null || totalBytes <= 0
                 body.byteStream().use { input ->
                     FileOutputStream(file).use { output ->
                         val buffer = ByteArray(64 * 1024)
@@ -123,10 +132,10 @@ class DownloadWorker @AssistedInject constructor(
                             val now = System.currentTimeMillis()
                             if (now - lastUpdate > 250) {
                                 lastUpdate = now
-                                val percent = if (totalBytes != null && totalBytes > 0) {
-                                    ((downloaded * 100) / totalBytes).toInt().coerceIn(0, 99)
-                                } else {
+                                val percent = if (indeterminate) {
                                     0
+                                } else {
+                                    ((downloaded * 100) / totalBytes!!).toInt().coerceIn(0, 99)
                                 }
                                 downloadDao.setProgress(song.id, percent, downloaded)
                                 setProgress(workDataOf(KEY_PROGRESS to percent, KEY_BYTES to downloaded))
@@ -134,7 +143,12 @@ class DownloadWorker @AssistedInject constructor(
                                     lastNotify = now
                                     notificationManager.notify(
                                         notificationId,
-                                        buildNotification(song, percent, "Downloading... $percent%"),
+                                        buildNotification(
+                                            song = song,
+                                            progress = percent,
+                                            text = if (indeterminate) "Downloading..." else "Downloading... $percent%",
+                                            indeterminate = indeterminate,
+                                        ),
                                     )
                                 }
                             }
@@ -193,7 +207,7 @@ class DownloadWorker @AssistedInject constructor(
                 if (isStopped) {
                     downloadDao.setStatus(song.id, DownloadStatus.PAUSED, null)
                 } else {
-                    downloadDao.setStatus(song.id, DownloadStatus.FAILED, message)
+                    markFailed(song.id, quality, existing, message)
                 }
             }
             notificationManager.notify(
@@ -204,18 +218,48 @@ class DownloadWorker @AssistedInject constructor(
         }
     }
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Downloads",
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Akita download progress" }
-            notificationManager.createNotificationChannel(channel)
+    private suspend fun markFailed(
+        songId: String,
+        quality: AudioQuality,
+        existing: DownloadEntity?,
+        message: String,
+    ) {
+        val failed = existing?.copy(
+            status = DownloadStatus.FAILED,
+            progress = 0,
+            bytes = 0L,
+            audioPath = null,
+            error = message,
+            completedAt = null,
+        ) ?: DownloadEntity(
+            songId = songId,
+            status = DownloadStatus.FAILED,
+            quality = quality,
+            error = message,
+        )
+        downloadDao.upsert(failed)
+    }
+
+    private fun createForegroundInfo(): ForegroundInfo {
+        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
+            .setContentTitle("Downloading audio")
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(id.hashCode(), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(id.hashCode(), notification)
         }
     }
 
-    private fun buildNotification(song: Song, progress: Int, text: String): android.app.Notification {
+    private fun buildNotification(
+        song: Song,
+        progress: Int,
+        text: String,
+        indeterminate: Boolean = false,
+    ): android.app.Notification {
         val downloading = text.startsWith("Downloading")
         val failed = text.startsWith("Failed")
         val builder = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
@@ -230,7 +274,9 @@ class DownloadWorker @AssistedInject constructor(
             .setOngoing(downloading)
             .setOnlyAlertOnce(true)
             .setContentIntent(if (failed) retryIntent(song.id) else openAppIntent())
-        if (progress in 1..99) {
+        if (indeterminate) {
+            builder.setProgress(0, 0, true)
+        } else if (progress in 1..99) {
             builder.setProgress(100, progress, false)
         } else if (progress == 100) {
             builder.setProgress(0, 0, false)
@@ -266,6 +312,9 @@ class DownloadWorker @AssistedInject constructor(
     companion object {
         const val KEY_SONG = "song"
         const val KEY_QUALITY = "quality"
+        const val KEY_URL = "url"
+        const val KEY_MIME_TYPE = "mime_type"
+        const val KEY_CONTENT_LENGTH = "content_length"
         const val KEY_PROGRESS = "progress"
         const val KEY_BYTES = "bytes"
         const val KEY_ERROR = "error"

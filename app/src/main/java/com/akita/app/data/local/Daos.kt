@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import com.akita.app.data.local.entity.LikedSongEntity
+import com.akita.app.data.local.entity.MusicVideoCacheEntity
 import com.akita.app.data.local.entity.PlaylistEntity
 import com.akita.app.data.local.entity.PlaylistItemEntity
 import com.akita.app.data.local.entity.RecentPlayEntity
@@ -32,8 +33,28 @@ interface SongDao {
     @Query("SELECT * FROM songs WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<SongEntity>
 
+    @Query(
+        "SELECT * FROM songs " +
+            "WHERE title LIKE :pattern ESCAPE '\\' " +
+            "OR artist LIKE :pattern ESCAPE '\\' " +
+            "ORDER BY cachedAt DESC LIMIT :limit"
+    )
+    suspend fun search(pattern: String, limit: Int): List<SongEntity>
+
     @Query("DELETE FROM songs WHERE id = :id")
     suspend fun delete(id: String)
+}
+
+@Dao
+interface MusicVideoCacheDao {
+    @Query("SELECT * FROM music_video_cache WHERE songId = :songId")
+    suspend fun get(songId: String): MusicVideoCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: MusicVideoCacheEntity)
+
+    @Query("DELETE FROM music_video_cache WHERE songId = :songId")
+    suspend fun delete(songId: String)
 }
 
 @Dao
@@ -192,6 +213,15 @@ interface HistoryDao {
 
     @Query("DELETE FROM recently_played WHERE songId = :songId")
     suspend fun deleteRecentlyPlayed(songId: String)
+
+    @Insert
+    suspend fun insertPlayHistory(entity: com.akita.app.data.local.entity.PlayHistoryEntity)
+
+    @Query("DELETE FROM play_history WHERE playedAt < :cutoff")
+    suspend fun prunePlayHistory(cutoff: Long)
+
+    @Query("SELECT DISTINCT songId FROM play_history WHERE playedAt >= :since")
+    suspend fun recentPlayHistoryIds(since: Long): List<String>
 
     @Query("SELECT songId FROM recently_played ORDER BY playedAt DESC LIMIT :limit")
     suspend fun recentSongIds(limit: Int): List<String>

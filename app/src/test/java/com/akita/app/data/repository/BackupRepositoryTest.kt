@@ -101,6 +101,14 @@ class BackupRepositoryTest {
         override suspend fun getPlaylistSongs(playlistId: Long): List<Song> =
             contents[playlistId].orEmpty()
 
+        override suspend fun searchLocalSongs(query: String, limit: Int): List<Song> =
+            liked.value
+                .filter {
+                    it.title.contains(query, ignoreCase = true) ||
+                        it.artist.contains(query, ignoreCase = true)
+                }
+                .take(limit)
+
         override suspend fun createPlaylist(name: String, coverUri: String?): Long =
             createPlaylist(name, emptyList())
 
@@ -152,6 +160,8 @@ class BackupRepositoryTest {
         override suspend fun recordPlayed(song: Song) = Unit
         override suspend fun clearRecentlyPlayed() = Unit
         override suspend fun removeRecentlyPlayed(songId: String) = Unit
+
+  override suspend fun recentlyPlayedIds(days: Int): List<String> = emptyList()
         override fun observeSearchHistory(limit: Int): Flow<List<String>> = MutableStateFlow(emptyList())
         override suspend fun recordSearch(query: String) = Unit
         override suspend fun deleteSearch(query: String) = Unit

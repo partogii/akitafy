@@ -1,6 +1,9 @@
 package com.akita.app
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.Constraints
@@ -10,6 +13,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.akita.app.data.download.DownloadWorker
 import com.akita.app.data.discovery.GenreRefreshWorker
 import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.TimeUnit
@@ -29,7 +33,20 @@ class AkitaApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        WorkManager.initialize(this, workManagerConfiguration)
+        createDownloadNotificationChannel()
         scheduleGenreRefresh()
+    }
+
+    private fun createDownloadNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                DownloadWorker.CHANNEL_ID,
+                "Downloads",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply { description = "Akita download progress" }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
     }
 
     private fun scheduleGenreRefresh() {

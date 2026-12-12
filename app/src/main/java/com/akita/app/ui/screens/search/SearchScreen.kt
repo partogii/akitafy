@@ -28,7 +28,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.AlertDialog
@@ -38,8 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.akita.app.core.openInBrave
 import com.akita.app.core.shareSong
+import com.akita.app.domain.model.ArtistSummary
 import com.akita.app.domain.model.PlaylistSummary
 import com.akita.app.domain.model.SearchTab
 import com.akita.app.domain.model.Song
@@ -79,6 +80,8 @@ import com.akita.app.ui.player.PlayerViewModel
 @Composable
 fun SearchScreen(
     onOpenPlaylist: (Long) -> Unit,
+    onOpenArtist: (ArtistSummary) -> Unit,
+    onOpenAlbum: (PlaylistSummary) -> Unit,
     viewModel: SearchViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
@@ -136,11 +139,13 @@ fun SearchScreen(
                     onLoadMore = viewModel::loadMore,
                     onPlaySong = { song ->
                         viewModel.recordCurrentQuery()
-                        val index = state.songs.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
-                        playerViewModel.play(state.songs, index)
+                        // Radio mode: start with this song only; autoplay then picks related/similar.
+                        playerViewModel.playSong(song)
                     },
                     onSongOptions = { actionsSong = it },
                     onImportPlaylist = viewModel::importPlaylist,
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
                     onClearQuery = viewModel::clearQuery,
                 )
             }
@@ -168,6 +173,7 @@ fun SearchScreen(
             onDismiss = { actionsSong = null },
             onPlayNext = { playerViewModel.playNext(song) },
             onAddToQueue = { playerViewModel.addToQueue(song) },
+            onPlayRadio = { playerViewModel.playRadio(song) },
             onOpenInBrave = { context.openInBrave(song.url) },
             onShare = { context.shareSong(song.title, song.displayArtist, song.url) },
         )
@@ -240,8 +246,9 @@ private fun SearchHeader(
 
 @Composable
 private fun SearchTabs(selected: SearchTab, onSelect: (SearchTab) -> Unit) {
-    TabRow(
+    ScrollableTabRow(
         selectedTabIndex = selected.ordinal,
+        edgePadding = 0.dp,
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.primary,
         divider = {},
@@ -264,10 +271,17 @@ private fun SearchResults(
     onPlaySong: (Song) -> Unit,
     onSongOptions: (Song) -> Unit,
     onImportPlaylist: (PlaylistSummary) -> Unit,
+    onOpenArtist: (ArtistSummary) -> Unit,
+    onOpenAlbum: (PlaylistSummary) -> Unit,
     onClearQuery: () -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val totalCount = if (state.tab == SearchTab.PLAYLISTS) state.playlists.size else state.songs.size
+    val totalCount = when (state.tab) {
+        SearchTab.SONGS -> state.songs.size + state.artists.size
+        SearchTab.ARTISTS -> state.artists.size
+        SearchTab.PLAYLISTS, SearchTab.ALBUMS -> state.playlists.size
+        SearchTab.VIDEOS -> state.songs.size
+    }
 
     LaunchedEffect(listState, totalCount, state.tab) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
@@ -279,14 +293,17 @@ private fun SearchResults(
     }
 
     when {
-        state.isLoading && state.songs.isEmpty() && state.playlists.isEmpty() -> Box(
+        state.isLoading && state.songs.isEmpty() && state.playlists.isEmpty() && state.artists.isEmpty() -> Box(
             Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
         }
 
-        state.error != null -> Column(
+        state.error != null &&
+            state.songs.isEmpty() &&
+            state.playlists.isEmpty() &&
+            state.artists.isEmpty() -> Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp),
@@ -319,12 +336,80 @@ private fun SearchResults(
         )
 
         else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-            if (state.tab == SearchTab.PLAYLISTS) {
-                items(state.playlists, key = { it.url }) { playlist ->
-                    PlaylistResultRow(playlist = playlist, onClick = { onImportPlaylist(playlist) })
+            if (state.error != null) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = state.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onRetry) { Text("Retry") }
+                    }
                 }
-            } else {
-                itemsIndexed(state.songs, key = { _, song -> song.id }) { _, song ->
+            }
+            when (state.tab) {
+                SearchTab.PLAYLISTS -> items(state.playlists, key = { it.url }) { playlist ->
+                    PlaylistResultRow(
+                        playlist = playlist,
+                        typeLabel = "Playlist",
+                        onClick = { onImportPlaylist(playlist) },
+                    )
+                }
+                SearchTab.ALBUMS -> items(state.playlists, key = { it.url }) { album ->
+                    PlaylistResultRow(
+                        playlist = album,
+                        typeLabel = "Album",
+                        onClick = { onOpenAlbum(album) },
+                    )
+                }
+                SearchTab.ARTISTS -> items(state.artists, key = { it.url }) { artist ->
+                    ArtistResultRow(artist = artist, onClick = { onOpenArtist(artist) })
+                }
+                SearchTab.SONGS -> {
+                    if (state.artists.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Artists",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 4.dp),
+                            )
+                        }
+                        items(state.artists, key = { "artist-${it.url}" }) { artist ->
+                            ArtistResultRow(artist = artist, onClick = { onOpenArtist(artist) })
+                        }
+                    }
+                    itemsIndexed(state.songs, key = { _, song -> song.id }) { _, song ->
+                        SongRow(
+                            song = song,
+                            onClick = { onPlaySong(song) },
+                            trailing = {
+                                IconButton(onClick = { onSongOptions(song) }) {
+                                    Icon(
+                                        Icons.Rounded.MoreVert,
+                                        contentDescription = "Song options",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+                SearchTab.VIDEOS -> itemsIndexed(state.songs, key = { _, song -> song.id }) { _, song ->
                     SongRow(
                         song = song,
                         onClick = { onPlaySong(song) },
@@ -362,7 +447,11 @@ private fun SearchResults(
 }
 
 @Composable
-private fun PlaylistResultRow(playlist: PlaylistSummary, onClick: () -> Unit) {
+private fun PlaylistResultRow(
+    playlist: PlaylistSummary,
+    typeLabel: String,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -378,7 +467,7 @@ private fun PlaylistResultRow(playlist: PlaylistSummary, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Rounded.PlaylistAdd,
+                Icons.AutoMirrored.Rounded.PlaylistAdd,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -401,7 +490,7 @@ private fun PlaylistResultRow(playlist: PlaylistSummary, onClick: () -> Unit) {
             )
             Text(
                 text = buildString {
-                    append("Playlist")
+                    append(typeLabel)
                     playlist.uploader?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
                     playlist.itemCount?.let { append(" · $it songs") }
                 },
@@ -412,11 +501,43 @@ private fun PlaylistResultRow(playlist: PlaylistSummary, onClick: () -> Unit) {
             )
         }
         Icon(
-            Icons.Rounded.PlaylistAdd,
+            Icons.AutoMirrored.Rounded.PlaylistAdd,
             contentDescription = "Import playlist",
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(22.dp),
         )
+    }
+}
+
+@Composable
+private fun ArtistResultRow(artist: ArtistSummary, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = artist.thumbnailUrl,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(50)),
+        )
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = "Artist",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -432,7 +553,7 @@ private fun HistoryAndEmpty(
         EmptyState(
             icon = Icons.Rounded.Search,
             title = "Search the entire YouTube catalog",
-            message = "Songs, videos and playlists. Results are powered by NewPipeExtractor, no account needed.",
+            message = "Songs, artists, albums, videos and playlists. Results are powered by NewPipeExtractor, no account needed.",
         )
         return
     }

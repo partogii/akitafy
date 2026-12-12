@@ -50,8 +50,14 @@ class PlayerViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    suspend fun resolveVideoStream(songId: String): com.akita.app.domain.model.AudioStream? =
-        runCatching { musicRepository.resolveVideoStream(songId, com.akita.app.domain.model.AudioQuality.HIGH) }.getOrNull()
+    suspend fun resolveVideoStream(song: Song): com.akita.app.domain.model.VideoPlaybackStream? =
+        musicRepository.resolveMusicVideo(
+            song,
+            com.akita.app.domain.model.AudioQuality.HIGH,
+        )
+
+    suspend fun resolveAudioStream(songId: String): com.akita.app.domain.model.AudioStream? =
+        runCatching { musicRepository.resolveStream(songId, com.akita.app.domain.model.AudioQuality.HIGH) }.getOrNull()
 
     fun downloadCurrent() {
         val song = state.value.currentSong ?: return
@@ -78,8 +84,11 @@ class PlayerViewModel @Inject constructor(
         controller.playQueue(songs, startIndex, shuffle)
 
     fun playSong(song: Song) = controller.playSong(song)
+    fun playRadio(song: Song) = controller.playSong(song)
     fun playNext(song: Song) = controller.playNext(song)
     fun addToQueue(song: Song) = controller.addToQueue(song)
+    fun play() = controller.play()
+    fun setAudioMuted(muted: Boolean) = controller.setAudioMuted(muted)
     fun togglePlayPause() = controller.togglePlayPause()
     fun next() = controller.next()
     fun previous() = controller.previous()

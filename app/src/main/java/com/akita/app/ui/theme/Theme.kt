@@ -98,8 +98,7 @@ fun AkitaTheme(
     SideEffect {
         val activity = view as? Activity ?: return@SideEffect
         val window = activity.window
-        window.statusBarColor = Color.Transparent.toArgb()
-        window.navigationBarColor = Color.Transparent.toArgb()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !useDark
             isAppearanceLightNavigationBars = !useDark

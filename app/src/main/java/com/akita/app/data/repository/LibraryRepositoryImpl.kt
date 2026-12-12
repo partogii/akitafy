@@ -5,6 +5,7 @@ import com.akita.app.data.local.AkitaDatabase
 import com.akita.app.data.local.entity.LikedSongEntity
 import com.akita.app.data.local.entity.PlaylistEntity
 import com.akita.app.data.local.entity.PlaylistItemEntity
+import com.akita.app.data.local.entity.PlayHistoryEntity
 import com.akita.app.data.local.entity.RecentPlayEntity
 import com.akita.app.data.local.DiscoveryDao
 import com.akita.app.data.local.entity.PlayEventEntity
@@ -120,6 +121,11 @@ class LibraryRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun searchLocalSongs(query: String, limit: Int): List<Song> {
+        if (query.isBlank()) return emptyList()
+        return songDao.search(likePattern(query), limit).map { it.toDomain() }
+    }
+
     override fun observeRecentlyPlayed(limit: Int): Flow<List<Song>> =
         historyDao.observeRecentlyPlayed(limit).map { rows -> rows.mapNotNull { it.toDomain() } }
 
@@ -133,6 +139,15 @@ class LibraryRepositoryImpl @Inject constructor(
         // Keep a time-windowed play log so genre analysis can answer "last 30 days".
         discoveryDao.insertPlayEvent(PlayEventEntity(songId = song.id, playedAt = now))
         discoveryDao.prunePlayEvents(now - 30L * 24 * 60 * 60 * 1000)
+
+        // Separate play history used only by autoplay to avoid recent repeats.
+        historyDao.insertPlayHistory(PlayHistoryEntity(songId = song.id, playedAt = now))
+        historyDao.prunePlayHistory(now - 7L * 24 * 60 * 60 * 1000)
+    }
+
+    override suspend fun recentlyPlayedIds(days: Int): List<String> {
+        val since = System.currentTimeMillis() - days.toLong() * 24 * 60 * 60 * 1000
+        return historyDao.recentPlayHistoryIds(since)
     }
 
     override suspend fun clearRecentlyPlayed() = historyDao.clearRecentlyPlayed()
@@ -153,3 +168,9 @@ class LibraryRepositoryImpl @Inject constructor(
 
     override suspend fun clearSearchHistory() = historyDao.clearSearchHistory()
 }
+
+internal fun likePattern(query: String): String =
+    "%" + query.trim()
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_") + "%"

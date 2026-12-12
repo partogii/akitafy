@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +58,7 @@ import com.akita.app.domain.model.Song
 import com.akita.app.ui.components.AkitaWordmark
 import com.akita.app.ui.components.CoverArt
 import com.akita.app.ui.components.EmptyState
+import java.io.File
 import com.akita.app.ui.components.SectionHeader
 import com.akita.app.ui.components.SongActionsSheet
 import com.akita.app.ui.components.SongRow
@@ -168,22 +171,24 @@ fun HomeScreen(
             }
         }
 
-        state.becauseYouListenedTo?.takeIf { it.songs.isNotEmpty() }?.let { section ->
-            item {
-                Spacer(Modifier.height(12.dp))
-                SectionHeader(title = "Because you listened to ${section.seed.title}")
-            }
-            item {
-                LazyRow(
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(section.songs, key = { "because-${section.seed.id}-${it.id}" }) { song ->
-                        SongCard(
-                            song = song,
-                            onClick = { onPlaySong(song, section.songs) },
-                            onLongClick = { actionsSong = song },
-                        )
+        state.becauseYouListenedTo.forEach { section ->
+            if (section.songs.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    SectionHeader(title = "Because you listened to ${section.seed.title}")
+                }
+                item {
+                    LazyRow(
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        items(section.songs, key = { "because-${section.seed.id}-${it.id}" }) { song ->
+                            SongCard(
+                                song = song,
+                                onClick = { onPlaySong(song, section.songs) },
+                                onLongClick = { actionsSong = song },
+                            )
+                        }
                     }
                 }
             }
@@ -270,6 +275,7 @@ fun HomeScreen(
             onDismiss = { actionsSong = null },
             onPlayNext = { playerViewModel.playNext(song) },
             onAddToQueue = { playerViewModel.addToQueue(song) },
+            onPlayRadio = { playerViewModel.playRadio(song) },
             onOpenInBrave = { context.openInBrave(song.url) },
             onShare = { context.shareSong(song.title, song.displayArtist, song.url) },
         )
@@ -308,7 +314,7 @@ private fun HomeHeader(
             AkitaWordmark(modifier = Modifier.weight(1f))
             if (!profilePicturePath.isNullOrBlank()) {
                 AsyncImage(
-                    model = profilePicturePath,
+                    model = File(profilePicturePath),
                     contentDescription = "Profile picture",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

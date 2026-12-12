@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -84,6 +85,47 @@ class LastFmClient @Inject constructor(
         (tracks + artists)
             .distinctBy { it.searchQuery.lowercase() }
             .take(limit)
+    }
+
+    suspend fun similarArtistNames(
+        artist: String,
+        apiKey: String,
+        limit: Int,
+    ): List<String> = withContext(Dispatchers.IO) {
+        if (artist.isBlank() || apiKey.isBlank()) return@withContext emptyList()
+        runCatching {
+            request(
+                method = "artist.getsimilar",
+                apiKey = apiKey,
+                artist = artist,
+                limit = limit,
+            ).similarArtists?.artists.orEmpty()
+                .mapNotNull { item -> item.name?.trim()?.takeIf(String::isNotBlank) }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+                .take(limit)
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun similarTrackRecommendations(
+        artist: String,
+        track: String,
+        apiKey: String,
+        limit: Int,
+    ): List<LastFmRecommendation> = withContext(Dispatchers.IO) {
+        if (artist.isBlank() || track.isBlank() || apiKey.isBlank()) return@withContext emptyList()
+        runCatching {
+            request(
+                method = "track.getsimilar",
+                apiKey = apiKey,
+                artist = artist,
+                track = track,
+                limit = limit,
+            ).similarTracks?.tracks.orEmpty().mapNotNull { item ->
+                val name = item.name?.trim().orEmpty()
+                val itemArtist = item.artist?.name?.trim().orEmpty()
+                if (name.isBlank() || itemArtist.isBlank()) null else LastFmRecommendation(itemArtist, name)
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun request(

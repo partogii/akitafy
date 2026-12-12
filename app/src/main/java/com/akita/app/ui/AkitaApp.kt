@@ -39,13 +39,16 @@ import com.akita.app.ui.components.MiniPlayer
 import com.akita.app.ui.navigation.Routes
 import com.akita.app.ui.player.PlayerViewModel
 import com.akita.app.ui.screens.about.AboutScreen
+import com.akita.app.ui.screens.album.AlbumScreen
 import com.akita.app.ui.screens.downloads.DownloadsScreen
 import com.akita.app.ui.screens.home.HomeScreen
 import com.akita.app.ui.screens.library.LibraryScreen
 import com.akita.app.ui.screens.liked.LikedScreen
 import com.akita.app.ui.screens.lyrics.LyricsScreen
 import com.akita.app.ui.screens.nowplaying.NowPlayingScreen
+import com.akita.app.ui.screens.artist.ArtistScreen
 import com.akita.app.ui.screens.playlist.PlaylistDetailScreen
+import com.akita.app.ui.screens.snake.SnakeGameScreen
 import com.akita.app.ui.screens.queue.QueueScreen
 import com.akita.app.ui.screens.search.SearchScreen
 import com.akita.app.ui.screens.settings.SettingsScreen
@@ -68,6 +71,7 @@ private val bottomDestinations = listOf(
 fun AkitaApp(
     navController: NavHostController = rememberNavController(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
+    onCheckForUpdates: () -> Unit = {},
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -79,14 +83,13 @@ fun AkitaApp(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            Column {
+            Column(Modifier.navigationBarsPadding()) {
                 if (playerState.currentSong != null && currentRoute != Routes.NOW_PLAYING) {
                     MiniPlayer(
                         state = playerState,
                         onExpand = { navController.navigate(Routes.NOW_PLAYING) },
                         onTogglePlay = playerViewModel::togglePlayPause,
                         onNext = playerViewModel::next,
-                        modifier = Modifier.navigationBarsPadding(),
                     )
                 }
                 if (showBottomBar) {
@@ -99,7 +102,6 @@ fun AkitaApp(
                                 restoreState = true
                             }
                         },
-                        modifier = Modifier.navigationBarsPadding(),
                     )
                 }
             }
@@ -121,6 +123,10 @@ fun AkitaApp(
             composable(Routes.SEARCH) {
                 SearchScreen(
                     onOpenPlaylist = { id -> navController.navigate(Routes.playlist(id)) },
+                    onOpenArtist = { artist ->
+                        navController.navigate(Routes.artist(artist.name, artist.thumbnailUrl))
+                    },
+                    onOpenAlbum = { album -> navController.navigate(Routes.album(album.url, album.name)) },
                 )
             }
             composable(Routes.LIBRARY) {
@@ -132,7 +138,10 @@ fun AkitaApp(
                 )
             }
             composable(Routes.SETTINGS) {
-                SettingsScreen(onOpenAbout = { navController.navigate(Routes.ABOUT) })
+                SettingsScreen(
+                    onOpenAbout = { navController.navigate(Routes.ABOUT) },
+                    onCheckForUpdates = onCheckForUpdates,
+                )
             }
             composable(Routes.ABOUT) {
                 AboutScreen(onBack = { navController.popBackStack() })
@@ -169,6 +178,45 @@ fun AkitaApp(
                     onBack = { navController.popBackStack() },
                     onSearch = { navController.navigateToTab(Routes.SEARCH) },
                 )
+            }
+            composable(
+                route = Routes.ARTIST,
+                arguments = listOf(
+                    navArgument("artistName") { type = NavType.StringType },
+                    navArgument("artistImageUrl") { type = NavType.StringType },
+                ),
+            ) {
+                val name = it.arguments?.getString("artistName").orEmpty()
+                val imageUrl = it.arguments?.getString("artistImageUrl")?.takeUnless { value -> value == "none" }
+                ArtistScreen(
+                    artistName = name,
+                    artistImageUrl = imageUrl,
+                    onBack = { navController.popBackStack() },
+                    onPlaySong = { song, queue -> playerViewModel.play(queue, queue.indexOf(song)) },
+                    onOpenAlbum = { album -> navController.navigate(Routes.album(album.url, album.name)) },
+                )
+            }
+            composable(
+                route = Routes.ALBUM,
+                arguments = listOf(
+                    navArgument("albumUrl") { type = NavType.StringType },
+                    navArgument("albumName") { type = NavType.StringType },
+                ),
+            ) {
+                val url = it.arguments?.getString("albumUrl").orEmpty()
+                val name = it.arguments?.getString("albumName").orEmpty()
+                AlbumScreen(
+                    albumUrl = url,
+                    fallbackTitle = name,
+                    onBack = { navController.popBackStack() },
+                    onPlaySong = { song, queue -> playerViewModel.play(queue, queue.indexOf(song)) },
+                )
+            }
+            composable(
+                route = Routes.SNAKE_GAME,
+                arguments = listOf(navArgument("playlistId") { type = NavType.LongType }),
+            ) {
+                SnakeGameScreen(onClose = { navController.popBackStack() })
             }
         }
     }

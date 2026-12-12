@@ -8,6 +8,7 @@ import com.akita.app.domain.model.PlaylistSummary
 import com.akita.app.domain.model.SearchPage
 import com.akita.app.domain.model.SearchTab
 import com.akita.app.domain.model.Song
+import com.akita.app.domain.model.VideoPlaybackStream
 import com.akita.app.domain.repository.SettingsRepository
 import com.akita.app.domain.source.MusicSource
 import com.akita.app.domain.source.SearchSession
@@ -46,6 +47,9 @@ class YouTubeApiMusicSource @Inject constructor(
     }
 
     override suspend fun search(query: String, tab: SearchTab): SearchSession {
+        if (tab == SearchTab.ARTISTS || tab == SearchTab.ALBUMS) {
+            throw AkitaException.Unavailable("Artist and album search requires NewPipeExtractor.")
+        }
         val key = currentKey()
         return ApiSearchSession(query, tab, key)
     }
@@ -79,7 +83,10 @@ class YouTubeApiMusicSource @Inject constructor(
 
     override suspend fun videoTags(videoId: String): List<String> = emptyList()
 
-    override suspend fun resolveVideoStream(videoId: String, quality: AudioQuality): AudioStream {
+    override suspend fun resolveVideoStream(
+        videoId: String,
+        quality: AudioQuality,
+    ): VideoPlaybackStream {
         throw AkitaException.Unavailable("Video playback requires NewPipeExtractor.")
     }
 

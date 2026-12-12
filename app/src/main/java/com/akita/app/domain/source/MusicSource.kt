@@ -6,6 +6,7 @@ import com.akita.app.domain.model.ImportedPlaylist
 import com.akita.app.domain.model.SearchPage
 import com.akita.app.domain.model.SearchTab
 import com.akita.app.domain.model.Song
+import com.akita.app.domain.model.VideoPlaybackStream
 
 /**
  * Catalog abstraction. NewPipeExtractor is one implementation ([com.akita.app.data.remote.NewPipeMusicSource]);
@@ -22,7 +23,7 @@ interface MusicSource {
 
     suspend fun getSong(videoId: String): Song
 
-    /** YouTube "related videos" used by the personalised home feed. */
+    /** Raw YouTube "related videos"; they may include non-music video results. */
     suspend fun relatedSongs(videoId: String, limit: Int = 20): List<Song>
 
     /** Resolves a fresh, playable audio-only stream URL. */
@@ -34,8 +35,8 @@ interface MusicSource {
     /** Reads the raw video tags, used as a genre fallback when Last.fm is unavailable. */
     suspend fun videoTags(videoId: String): List<String>
 
-    /** Resolves a fresh, playable video+audio stream URL. */
-    suspend fun resolveVideoStream(videoId: String, quality: AudioQuality): AudioStream
+    /** Resolves fresh video and, when needed, separate audio stream URLs. */
+    suspend fun resolveVideoStream(videoId: String, quality: AudioQuality): VideoPlaybackStream
 
     suspend fun importPlaylist(url: String): ImportedPlaylist
 

@@ -9,6 +9,7 @@ import com.akita.app.domain.model.ThemeMode
 import com.akita.app.domain.repository.BackupRepository
 import com.akita.app.domain.repository.LibraryRepository
 import com.akita.app.domain.repository.SettingsRepository
+import com.akita.app.data.update.AppUpdateManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -23,6 +24,7 @@ class SettingsViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val backupRepository: BackupRepository,
     private val libraryRepository: LibraryRepository,
+    private val appUpdateManager: AppUpdateManager,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -30,6 +32,7 @@ class SettingsViewModel @Inject constructor(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+    val updateState = appUpdateManager.state
 
     fun setApiKey(key: String) = viewModelScope.launch { settingsRepository.setApiKey(key) }
 
@@ -66,6 +69,24 @@ class SettingsViewModel @Inject constructor(
 
     fun setAlbumViewMode(enabled: Boolean) =
         viewModelScope.launch { settingsRepository.setAlbumViewMode(enabled) }
+
+    fun setAutoPlayNext(enabled: Boolean) =
+        viewModelScope.launch { settingsRepository.setAutoPlayNext(enabled) }
+
+    fun setAutoUpdateEnabled(enabled: Boolean) =
+        viewModelScope.launch { settingsRepository.setAutoUpdateEnabled(enabled) }
+
+    fun setSpotifyCanvasEnabled(enabled: Boolean) =
+        viewModelScope.launch { settingsRepository.setSpotifyCanvasEnabled(enabled) }
+    fun setSpotifyAccessToken(token: String) =
+        viewModelScope.launch { settingsRepository.setSpotifyAccessToken(token) }
+
+    fun setSpotifyClientId(key: String) =
+        viewModelScope.launch { settingsRepository.setSpotifyClientId(key) }
+    fun setSpotifyClientSecret(key: String) =
+        viewModelScope.launch { settingsRepository.setSpotifyClientSecret(key) }
+    fun setAppleMusicDeveloperToken(key: String) =
+        viewModelScope.launch { settingsRepository.setAppleMusicDeveloperToken(key) }
 
     fun setPlaybackSpeed(speed: Float) =
         viewModelScope.launch { settingsRepository.setPlaybackSpeed(speed) }

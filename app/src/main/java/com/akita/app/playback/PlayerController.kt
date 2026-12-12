@@ -2,12 +2,14 @@ package com.akita.app.playback
 
 import android.content.ComponentName
 import android.content.Context
-import androidx.core.content.ContextCompat
 import android.media.audiofx.PresetReverb
+import android.os.Bundle
+import androidx.core.content.ContextCompat
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.akita.app.core.userMessage
 import com.akita.app.domain.model.Song
@@ -56,6 +58,7 @@ class PlayerController @Inject constructor(
     private var sleepTimer: Job? = null
     private var reverb: PresetReverb? = null
     private var reverbPreset: String = "Off"
+    private var volumeBeforeVideoMute: Float? = null
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -149,19 +152,35 @@ class PlayerController @Inject constructor(
         }
     }
 
+    fun play() = withController { controller ->
+        if (controller.playbackState == Player.STATE_IDLE && controller.mediaItemCount > 0) {
+            controller.prepare()
+        }
+        controller.play()
+    }
+
+    fun setAudioMuted(muted: Boolean) = withController { controller ->
+        if (muted) {
+            if (volumeBeforeVideoMute == null) volumeBeforeVideoMute = controller.volume
+            controller.volume = 0f
+        } else {
+            volumeBeforeVideoMute?.let { controller.volume = it }
+            volumeBeforeVideoMute = null
+        }
+    }
+
     fun next() {
         withController { controller ->
             when {
                 controller.mediaItemCount == 0 -> Unit
-                controller.currentMediaItemIndex < controller.mediaItemCount - 1 -> {
+                controller.hasNextMediaItem() -> {
                     controller.seekToNextMediaItem()
                     if (!controller.isPlaying) controller.play()
                 }
-                controller.repeatMode == Player.REPEAT_MODE_ALL -> {
-                    controller.seekTo(0, 0L)
-                    controller.play()
-                }
-                else -> controller.pause()
+                else -> controller.sendCustomCommand(
+                    SessionCommand(AKITA_SKIP_TO_AUTOPLAY, Bundle.EMPTY),
+                    Bundle.EMPTY,
+                )
             }
         }
     }

@@ -9,6 +9,7 @@ import com.akita.app.data.local.HistoryDao
 import com.akita.app.data.local.LikedDao
 import com.akita.app.data.local.DiscoveryDao
 import com.akita.app.data.local.LyricsDao
+import com.akita.app.data.local.MusicVideoCacheDao
 import com.akita.app.data.local.PlaylistDao
 import com.akita.app.data.local.QueueDao
 import com.akita.app.data.local.SongDao
@@ -36,7 +37,14 @@ object DatabaseModule {
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): AkitaDatabase =
         Room.databaseBuilder(context, AkitaDatabase::class.java, AkitaDatabase.NAME)
-            .addMigrations(AkitaDatabase.MIGRATION_1_2, AkitaDatabase.MIGRATION_2_3, AkitaDatabase.MIGRATION_3_4)
+            .addMigrations(
+                AkitaDatabase.MIGRATION_1_2,
+                AkitaDatabase.MIGRATION_2_3,
+                AkitaDatabase.MIGRATION_3_4,
+                AkitaDatabase.MIGRATION_4_5,
+                AkitaDatabase.MIGRATION_5_6,
+                AkitaDatabase.MIGRATION_6_7,
+            )
             .build()
 
     @Provides fun provideSongDao(db: AkitaDatabase): SongDao = db.songDao()
@@ -47,6 +55,7 @@ object DatabaseModule {
     @Provides fun provideLyricsDao(db: AkitaDatabase): LyricsDao = db.lyricsDao()
     @Provides fun provideDownloadDao(db: AkitaDatabase): DownloadDao = db.downloadDao()
     @Provides fun provideQueueDao(db: AkitaDatabase): QueueDao = db.queueDao()
+    @Provides fun provideMusicVideoCacheDao(db: AkitaDatabase): MusicVideoCacheDao = db.musicVideoCacheDao()
 }
 
 @Module

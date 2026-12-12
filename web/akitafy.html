@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Akita Web Trial</title>
+<style>
+  :root {
+    --bg: #0b1a12;
+    --surface: #13261c;
+    --surface2: #1b3326;
+    --primary: #3ddc84;
+    --text: #e8f5ee;
+    --muted: #9bb8a8;
+    --danger: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+  }
+  .app { display: grid; grid-template-columns: 220px 1fr; height: 100vh; }
+  .sidebar {
+    background: var(--surface);
+    padding: 16px;
+    border-right: 1px solid #1f3a2c;
+  }
+  .logo { font-size: 22px; font-weight: 700; color: var(--primary); margin-bottom: 20px; }
+  .nav button {
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: 0;
+    color: var(--muted);
+    padding: 10px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    margin-bottom: 4px;
+    font-size: 14px;
+  }
+  .nav button.active { background: var(--surface2); color: var(--text); }
+  .main { padding: 20px; overflow: auto; }
+  .screen { display: none; }
+  .screen.active { display: block; }
+  h2 { margin-top: 0; }
+  .card {
+    background: var(--surface);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 12px;
+  }
+  .row { display: flex; gap: 12px; align-items: center; }
+  .song-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 8px;
+    border-radius: 8px;
+    cursor: pointer;
+  }
+  .song-row:hover { background: var(--surface2); }
+  .thumb { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: #222; }
+  .muted { color: var(--muted); font-size: 13px; }
+  input, select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid #2a4a38;
+    background: var(--surface2);
+    color: var(--text);
+    margin-bottom: 12px;
+  }
+  button.primary {
+    background: var(--primary);
+    color: #0b1a12;
+    border: 0;
+    padding: 10px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .nowplaying {
+    max-width: 520px;
+    margin: 0 auto;
+    text-align: center;
+  }
+  .nowplaying img { width: 260px; height: 260px; border-radius: 16px; object-fit: cover; }
+  .controls { display: flex; justify-content: center; gap: 16px; margin-top: 16px; }
+  .controls button { background: var(--surface2); border: 0; color: var(--text); padding: 10px 14px; border-radius: 50%; cursor: pointer; }
+  .bar { width: 100%; height: 6px; background: var(--surface2); border-radius: 3px; margin-top: 12px; cursor: pointer; }
+  .bar > div { height: 100%; background: var(--primary); border-radius: 3px; width: 0%; }
+  .chip { display: inline-block; padding: 6px 10px; border-radius: 999px; background: var(--surface2); margin: 4px; cursor: pointer; }
+  .chip.active { background: var(--primary); color: #0b1a12; }
+  .hidden { display: none; }
+  #player { width: 0; height: 0; overflow: hidden; }
+  .speed-row { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+  .speed-row button { padding: 4px 8px; border-radius: 6px; border: 1px solid #2a4a38; background: var(--surface2); color: var(--text); cursor: pointer; }
+  .speed-row button.active { background: var(--primary); color: #0b1a12; border-color: var(--primary); }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="logo">Akita</div>
+    <div class="nav">
+      <button data-screen="home" class="active">Home</button>
+      <button data-screen="search">Search</button>
+      <button data-screen="nowplaying">Now Playing</button>
+      <button data-screen="queue">Queue</button>
+      <button data-screen="settings">Settings</button>
+    </div>
+    <div style="margin-top:20px" class="muted">Trial HTML version</div>
+  </aside>
+  <main class="main">
+    <div id="player"></div>
+
+    <section id="screen-home" class="screen active">
+      <h2>Home</h2>
+      <div class="card">
+        <h3>Recently played</h3>
+        <div id="recentList"></div>
+      </div>
+      <div class="card">
+        <h3>Made for you</h3>
+        <div id="madeList"></div>
+      </div>
+      <div class="card">
+        <h3>Trending</h3>
+        <div id="trendingList"></div>
+      </div>
+      <div id="genreRows"></div>
+    </section>
+
+    <section id="screen-search" class="screen">
+      <h2>Search</h2>
+      <input id="searchInput" placeholder="Songs, artists, albums..." />
+      <div id="searchHistory" class="card"></div>
+      <div id="searchResults"></div>
+    </section>
+
+    <section id="screen-nowplaying" class="screen">
+      <div class="nowplaying">
+        <img id="npArt" src="" alt="art" />
+        <h2 id="npTitle">No song</h2>
+        <div class="muted" id="npArtist"></div>
+        <div class="bar" id="seekBar"><div id="seekFill"></div></div>
+        <div class="muted" id="timeLabel">0:00 / 0:00</div>
+        <div class="controls">
+          <button onclick="prev()">⏮</button>
+          <button onclick="togglePlay()">⏯</button>
+          <button onclick="next()">⏭</button>
+        </div>
+        <div class="speed-row" id="speedRow"></div>
+        <div class="muted" id="status"></div>
+      </div>
+    </section>
+
+    <section id="screen-queue" class="screen">
+      <h2>Queue</h2>
+      <div id="queueList"></div>
+    </section>
+
+    <section id="screen-settings" class="screen">
+      <h2>Settings</h2>
+      <div class="card">
+        <label>YouTube API key (optional)</label>
+        <input id="ytKey" />
+        <label>Last.fm API key (optional)</label>
+        <input id="lfmKey" />
+        <button class="primary" onclick="saveSettings()">Save</button>
+      </div>
+      <div class="card">
+        <h3>Autoplay</h3>
+        <label><input type="checkbox" id="autoPlayToggle" checked /> Auto play next</label>
+      </div>
+      <div class="card">
+        <h3>Speed</h3>
+        <div class="speed-row" id="settingsSpeedRow"></div>
+      </div>
+      <div class="card">
+        <h3>Search history</h3>
+        <button onclick="clearSearchHistory()">Clear search history</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const songs = [
+  {id:'s1', title:'Blinding Lights', artist:'The Weeknd', genre:'Pop', videoId:'4NRXx6U8ABQ'},
+  {id:'s2', title:'Save Your Tears', artist:'The Weeknd', genre:'Pop', videoId:'XXYlFuWEuKI'},
+  {id:'s3', title:'Levitating', artist:'Dua Lipa', genre:'Pop', videoId:'TUVcZfQe-Kw'},
+  {id:'s4', title:'Peaches', artist:'Justin Bieber', genre:'R&B', videoId:'tQ0yjYUFKAE'},
+  {id:'s5', title:'Stay', artist:'The Kid LAROI', genre:'Pop', videoId:'kTJczUoc26U'},
+  {id:'s6', title:'Heat Waves', artist:'Glass Animals', genre:'Indie', videoId:'mRD0-GxqHq0'},
+  {id:'s7', title:'As It Was', artist:'Harry Styles', genre:'Pop', videoId:'H5v3kku4y6Q'},
+  {id:'s8', title:'Industry Baby', artist:'Lil Nas X', genre:'Hip-Hop', videoId:'UTHLKHL_whs'},
+];
+
+const relatedMap = {
+  s1: ['s2','s5','s7'],
+  s2: ['s1','s3','s4'],
+  s3: ['s5','s1','s7'],
+  s4: ['s2','s3','s5'],
+  s5: ['s1','s3','s7'],
+  s6: ['s7','s3','s1'],
+  s7: ['s1','s3','s5'],
+  s8: ['s5','s2','s3'],
+};
+
+let queue = [];
+let currentIndex = 0;
+let radioMode = false;
+let player = null;
+let playerReady = false;
+let currentSong = null;
+let searchHistory = [];
+let playbackRate = 1.0;
+let isPlaying = false;
+let progressTimer = null;
+
+function byId(id){ return songs.find(s=>s.id===id); }
+
+function navigate(screen){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById('screen-'+screen).classList.add('active');
+  document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active', b.dataset.screen===screen));
+}
+
+document.querySelectorAll('.nav button').forEach(b=>b.addEventListener('click',()=>navigate(b.dataset.screen)));
+
+function renderSongRow(song, container, onClick){
+  const div = document.createElement('div');
+  div.className = 'song-row';
+  div.innerHTML = `<img class="thumb" src="https://img.youtube.com/vi/${song.videoId}/hqdefault.jpg" />
+    <div><div>${song.title}</div><div class="muted">${song.artist} · ${song.genre}</div></div>`;
+  div.onclick = onClick;
+  container.appendChild(div);
+}
+
+function renderHome(){
+  const recent = document.getElementById('recentList');
+  const made = document.getElementById('madeList');
+  const trend = document.getElementById('trendingList');
+  recent.innerHTML=''; made.innerHTML=''; trend.innerHTML='';
+  songs.slice(0,4).forEach(s=>renderSongRow(s,recent,()=>playSong(s)));
+  songs.slice(2,6).forEach(s=>renderSongRow(s,made,()=>playSong(s)));
+  songs.slice(0,5).forEach(s=>renderSongRow(s,trend,()=>playSong(s)));
+  const genreRows = document.getElementById('genreRows');
+  genreRows.innerHTML='';
+  ['Pop','Hip-Hop','Indie'].forEach(g=>{
+    const card = document.createElement('div');
+    card.className='card';
+    card.innerHTML = `<h3>${g}</h3>`;
+    const row = document.createElement('div');
+    row.style.display='flex'; row.style.gap='12px'; row.style.overflowX='auto';
+    songs.filter(s=>s.genre===g).forEach(s=>{
+      const c = document.createElement('div');
+      c.style.minWidth='140px';
+      c.innerHTML = `<img src="https://img.youtube.com/vi/${s.videoId}/hqdefault.jpg" style="width:140px;height:140px;border-radius:12px;object-fit:cover" /><div>${s.title}</div><div class="muted">${s.artist}</div>`;
+      c.onclick = ()=>playSong(s);
+      c.style.cursor='pointer';
+      row.appendChild(c);
+    });
+    card.appendChild(row);
+    genreRows.appendChild(card);
+  });
+}
+
+function renderSearch(){
+  const q = document.getElementById('searchInput').value.toLowerCase();
+  const res = document.getElementById('searchResults');
+  res.innerHTML='';
+  const filtered = q ? songs.filter(s=>s.title.toLowerCase().includes(q)||s.artist.toLowerCase().includes(q)) : [];
+  filtered.forEach(s=>renderSongRow(s,res,()=>playSong(s)));
+  const hist = document.getElementById('searchHistory');
+  hist.innerHTML = '<h3>Recent searches</h3>';
+  searchHistory.forEach(qq=>{
+    const r = document.createElement('div');
+    r.className='song-row';
+    r.innerHTML = `<div>${qq}</div>`;
+    r.onclick = ()=>{ document.getElementById('searchInput').value=qq; renderSearch(); };
+    hist.appendChild(r);
+  });
+  if(q && filtered.length){ searchHistory = [q, ...searchHistory.filter(x=>x!==q)].slice(0,8); localStorage.setItem('sh',JSON.stringify(searchHistory)); }
+}
+
+document.getElementById('searchInput').addEventListener('input', renderSearch);
+
+function playSong(song){
+  radioMode = false;
+  queue = [song];
+  currentIndex = 0;
+  currentSong = song;
+  loadPlayer(song.videoId);
+  updateNowPlaying();
+  navigate('nowplaying');
+}
+
+function playRadio(song){
+  radioMode = true;
+  queue = [song];
+  currentIndex = 0;
+  currentSong = song;
+  loadPlayer(song.videoId);
+  updateNowPlaying();
+  navigate('nowplaying');
+}
+
+function loadPlayer(videoId){
+  if(!playerReady){ setTimeout(()=>loadPlayer(videoId),300); return; }
+  player.loadVideoById(videoId);
+  player.setPlaybackRate(playbackRate);
+  player.playVideo();
+  isPlaying = true;
+}
+
+function onYouTubeIframeAPIReady(){
+  player = new YT.Player('player', {
+    height: '0', width: '0',
+    videoId: songs[0].videoId,
+    events: { 'onReady': ()=>{ playerReady=true; }, 'onStateChange': onPlayerStateChange }
+  });
+}
+
+function onPlayerStateChange(e){
+  if(e.data === 0){ // ended
+    if(radioMode || queue.length===1){
+      const next = pickNextRelated(currentSong.id);
+      if(next){ playRadio(next); }
+    } else if(currentIndex+1 < queue.length){
+      currentIndex++;
+      currentSong = queue[currentIndex];
+      loadPlayer(currentSong.videoId);
+      updateNowPlaying();
+    }
+  }
+  if(e.data === 1){ isPlaying = true; startProgress(); }
+  if(e.data === 2){ isPlaying = false; stopProgress(); }
+}
+
+function pickNextRelated(id){
+  const ids = relatedMap[id] || [];
+  const candidates = ids.map(byId).filter(Boolean);
+  // prefer same artist
+  const sameArtist = candidates.filter(s=>s.artist===currentSong.artist);
+  const pool = sameArtist.length ? sameArtist : candidates;
+  return pool[Math.floor(Math.random()*pool.length)] || null;
+}
+
+function togglePlay(){
+  if(!player) return;
+  if(isPlaying){ player.pauseVideo(); isPlaying=false; } else { player.playVideo(); isPlaying=true; }
+}
+
+function next(){ if(currentIndex+1<queue.length){ currentIndex++; currentSong=queue[currentIndex]; loadPlayer(currentSong.videoId); updateNowPlaying(); } }
+function prev(){ if(currentIndex>0){ currentIndex--; currentSong=queue[currentIndex]; loadPlayer(currentSong.videoId); updateNowPlaying(); } }
+
+function updateNowPlaying(){
+  if(!currentSong) return;
+  document.getElementById('npArt').src = `https://img.youtube.com/vi/${currentSong.videoId}/hqdefault.jpg`;
+  document.getElementById('npTitle').textContent = currentSong.title;
+  document.getElementById('npArtist').textContent = currentSong.artist + ' · ' + currentSong.genre;
+  renderQueue();
+}
+
+function startProgress(){
+  stopProgress();
+  progressTimer = setInterval(()=>{
+    if(!player) return;
+    const cur = player.getCurrentTime()||0;
+    const dur = player.getDuration()||1;
+    document.getElementById('seekFill').style.width = (cur/dur*100)+'%';
+    document.getElementById('timeLabel').textContent = fmt(cur)+' / '+fmt(dur);
+  },500);
+}
+function stopProgress(){ if(progressTimer){ clearInterval(progressTimer); progressTimer=null; } }
+function fmt(s){ const m=Math.floor(s/60); const sec=Math.floor(s%60); return m+':'+(sec<10?'0':'')+sec; }
+
+function renderQueue(){
+  const ql = document.getElementById('queueList');
+  ql.innerHTML='';
+  queue.forEach((s,i)=>{
+    const r = document.createElement('div');
+    r.className='song-row';
+    r.innerHTML = `<img class="thumb" src="https://img.youtube.com/vi/${s.videoId}/hqdefault.jpg" /><div>${i===currentIndex?'▶ ':''}${s.title}<div class="muted">${s.artist}</div></div>`;
+    r.onclick = ()=>{ currentIndex=i; currentSong=s; loadPlayer(s.videoId); updateNowPlaying(); };
+    ql.appendChild(r);
+  });
+}
+
+function renderSpeeds(){
+  const speeds = [0.75,0.8,0.85,0.9,0.95,1.0,1.05,1.1,1.15,1.2,1.25];
+  const row = document.getElementById('speedRow');
+  const srow = document.getElementById('settingsSpeedRow');
+  [row,srow].forEach(container=>{
+    container.innerHTML='';
+    speeds.forEach(sp=>{
+      const b = document.createElement('button');
+      b.textContent = sp.toFixed(2)+'×';
+      if(Math.abs(sp-playbackRate)<0.001) b.classList.add('active');
+      b.onclick = ()=>setSpeed(sp);
+      container.appendChild(b);
+    });
+  });
+}
+function setSpeed(sp){
+  playbackRate = sp;
+  if(player && player.setPlaybackRate) player.setPlaybackRate(sp);
+  renderSpeeds();
+}
+
+function saveSettings(){
+  localStorage.setItem('ytKey', document.getElementById('ytKey').value);
+  localStorage.setItem('lfmKey', document.getElementById('lfmKey').value);
+  localStorage.setItem('autoPlay', document.getElementById('autoPlayToggle').checked);
+  alert('Saved');
+}
+
+function clearSearchHistory(){
+  searchHistory = [];
+  localStorage.removeItem('sh');
+  renderSearch();
+}
+
+window.addEventListener('load', ()=>{
+  searchHistory = JSON.parse(localStorage.getItem('sh')||'[]');
+  document.getElementById('ytKey').value = localStorage.getItem('ytKey')||'';
+  document.getElementById('lfmKey').value = localStorage.getItem('lfmKey')||'';
+  document.getElementById('autoPlayToggle').checked = localStorage.getItem('autoPlay') !== 'false';
+  renderHome();
+  renderSearch();
+  renderSpeeds();
+  // default first song
+  currentSong = songs[0];
+  updateNowPlaying();
+});
+</script>
+</body>
+</html>

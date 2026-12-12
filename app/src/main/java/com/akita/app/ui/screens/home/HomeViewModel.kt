@@ -25,7 +25,7 @@ data class HomeUiState(
     val recentlyPlayed: List<Song> = emptyList(),
     val likedCount: Int = 0,
     val madeForYou: List<Song> = emptyList(),
-    val becauseYouListenedTo: RecommendationSection? = null,
+    val becauseYouListenedTo: List<RecommendationSection> = emptyList(),
     val trending: List<Song> = emptyList(),
     val genreSections: List<com.akita.app.domain.model.GenreSection> = emptyList(),
     val isLoading: Boolean = false,
@@ -40,7 +40,7 @@ private data class LoadState(val loading: Boolean = false, val error: String? = 
 private data class DiscoveryState(
     val trending: List<Song>,
     val madeForYou: List<Song>,
-    val becauseYouListenedTo: RecommendationSection?,
+    val becauseYouListenedTo: List<RecommendationSection>,
     val load: LoadState,
 )
 
@@ -53,7 +53,7 @@ class HomeViewModel @Inject constructor(
 
     private val trending = MutableStateFlow<List<Song>>(emptyList())
     private val madeForYou = MutableStateFlow<List<Song>>(emptyList())
-    private val becauseYouListenedTo = MutableStateFlow<RecommendationSection?>(null)
+    private val becauseYouListenedTo = MutableStateFlow<List<RecommendationSection>>(emptyList())
     private val load = MutableStateFlow(LoadState(loading = true))
     private val genreSections = genreRepository.observeSections()
 
@@ -113,19 +113,20 @@ class HomeViewModel @Inject constructor(
             combine(
                 libraryRepository.observeRecentlyPlayed(limit = 6),
                 libraryRepository.observeLikedSongs(),
-            ) { recent, liked -> (recent + liked).distinctBy { it.id }.take(3) }
+            ) { recent, liked -> (recent + liked).distinctBy { it.id }.take(6) }
                 .distinctUntilChanged()
                 .collectLatest { seeds ->
-                    val primarySeed = seeds.firstOrNull()
-                    if (primarySeed == null) {
+                    if (seeds.isEmpty()) {
                         madeForYou.value = emptyList()
-                        becauseYouListenedTo.value = null
+                        becauseYouListenedTo.value = emptyList()
                         return@collectLatest
                     }
-                    val because = runCatching {
-                        musicRepository.recommendationsFor(primarySeed, limit = 12)
-                    }.getOrDefault(emptyList())
-                    becauseYouListenedTo.value = RecommendationSection(primarySeed, because)
+                    val sections = seeds.take(5).mapNotNull { seed ->
+                        val songs = runCatching { musicRepository.recommendationsFor(seed, limit = 12) }
+                            .getOrDefault(emptyList())
+                        if (songs.isEmpty()) null else RecommendationSection(seed, songs)
+                    }
+                    becauseYouListenedTo.value = sections
                     val made = seeds.flatMap { seed ->
                         runCatching { musicRepository.recommendationsFor(seed, limit = 10) }
                             .getOrDefault(emptyList())

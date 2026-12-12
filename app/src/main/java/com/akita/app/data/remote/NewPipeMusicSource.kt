@@ -4,11 +4,13 @@ import com.akita.app.core.AkitaException
 import com.akita.app.data.local.toDomain
 import com.akita.app.domain.model.AudioQuality
 import com.akita.app.domain.model.AudioStream
+import com.akita.app.domain.model.ArtistSummary
 import com.akita.app.domain.model.ImportedPlaylist
 import com.akita.app.domain.model.PlaylistSummary
 import com.akita.app.domain.model.SearchPage
 import com.akita.app.domain.model.SearchTab
 import com.akita.app.domain.model.Song
+import com.akita.app.domain.model.VideoPlaybackStream
 import com.akita.app.domain.source.MusicSource
 import com.akita.app.domain.source.SearchSession
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +22,7 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
@@ -37,6 +40,19 @@ import org.schabi.newpipe.extractor.stream.StreamType
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+
+internal fun <T> selectHighestBitrateStream(
+    streams: List<T>,
+    bitrate: (T) -> Int,
+    isM4a: (T) -> Boolean,
+    isWebm: (T) -> Boolean,
+): T? {
+    val bestBitrate = streams.maxOfOrNull { bitrate(it).coerceAtLeast(0) } ?: return null
+    val topTier = streams.filter { bitrate(it).coerceAtLeast(0) == bestBitrate }
+    return topTier.firstOrNull(isM4a)
+        ?: topTier.firstOrNull(isWebm)
+        ?: topTier.first()
+}
 
 /**
  * Primary catalog implementation. No API key, everything on YouTube.
@@ -68,6 +84,8 @@ class NewPipeMusicSource @Inject constructor(
             SearchTab.SONGS -> YoutubeSearchQueryHandlerFactory.MUSIC_SONGS
             SearchTab.VIDEOS -> YoutubeSearchQueryHandlerFactory.VIDEOS
             SearchTab.PLAYLISTS -> YoutubeSearchQueryHandlerFactory.MUSIC_PLAYLISTS
+            SearchTab.ARTISTS -> YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS
+            SearchTab.ALBUMS -> YoutubeSearchQueryHandlerFactory.MUSIC_ALBUMS
         }
         val handler = service.searchQHFactory.fromQuery(query, listOf(filter), "")
         val extractor = service.getSearchExtractor(handler)
@@ -168,11 +186,14 @@ class NewPipeMusicSource @Inject constructor(
 
         // Keep the highest bitrate tier, then prefer m4a over webm so the stored file uses the
         // most compatible container without giving up quality.
-        val bestBitrate = streams.maxOf { it.averageBitrate.coerceAtLeast(0) }
-        val topTier = streams.filter { it.averageBitrate.coerceAtLeast(0) == bestBitrate }
-        val chosen = topTier.firstOrNull(::isM4aStream)
-            ?: topTier.firstOrNull(::isWebmStream)
-            ?: topTier.first()
+        val chosen = requireNotNull(
+            selectHighestBitrateStream(
+                streams = streams,
+                bitrate = { it.averageBitrate },
+                isM4a = ::isM4aStream,
+                isWebm = ::isWebmStream,
+            ),
+        )
 
         AudioStream(
             url = requireNotNull(chosen.url),
@@ -196,24 +217,34 @@ class NewPipeMusicSource @Inject constructor(
         }.getOrDefault(emptyList())
     }
 
-    override suspend fun resolveVideoStream(videoId: String, quality: AudioQuality): AudioStream = io {
+    override suspend fun resolveVideoStream(
+        videoId: String,
+        quality: AudioQuality,
+    ): VideoPlaybackStream = io {
         val extractor = try {
             service.getStreamExtractor(watchUrl(videoId)).also { it.fetchPage() }
         } catch (error: Throwable) {
             throw error.toAkitaException()
         }
 
-        val streams = extractor.videoStreams
-            .filter { !it.url.isNullOrBlank() }
-        if (streams.isEmpty()) {
-            throw AkitaException.Unavailable("No video stream is available for this video.")
+        val combinedStreams = extractor.videoStreams
+            .filter { !it.url.isNullOrBlank() && !it.isVideoOnly() }
+        if (combinedStreams.isNotEmpty()) {
+            val chosen = pickVideoStream(combinedStreams, quality)
+            return@io VideoPlaybackStream(videoUrl = requireNotNull(chosen.url))
         }
-        val chosen = pickVideoStream(streams, quality)
-        AudioStream(
-            url = requireNotNull(chosen.url),
-            mimeType = chosen.format?.mimeType,
-            averageBitrate = null,
-            contentLength = null,
+
+        val videoOnlyStreams = extractor.videoOnlyStreams.filter { !it.url.isNullOrBlank() }
+        val audioStreams = extractor.audioStreams.filter { !it.url.isNullOrBlank() }
+        if (videoOnlyStreams.isEmpty() || audioStreams.isEmpty()) {
+            throw AkitaException.Unavailable("No playable video and audio streams are available for this video.")
+        }
+
+        val chosenVideo = pickVideoStream(videoOnlyStreams, quality)
+        val chosenAudio = pickStream(audioStreams, quality)
+        VideoPlaybackStream(
+            videoUrl = requireNotNull(chosenVideo.url),
+            audioUrl = requireNotNull(chosenAudio.url),
         )
     }
 
@@ -281,15 +312,17 @@ class NewPipeMusicSource @Inject constructor(
             ?: streams.first()
     }
 
-    private fun pickVideoStream(streams: List<org.schabi.newpipe.extractor.stream.VideoStream>, quality: AudioQuality): org.schabi.newpipe.extractor.stream.VideoStream {
-        val targetHeight = when (quality) {
-            AudioQuality.LOW -> 480
-            AudioQuality.NORMAL -> 720
-            AudioQuality.HIGH -> 720
-        }
-        val preferred = streams.filter { it.height in 360..1080 }
-        val pool = preferred.ifEmpty { streams }
-        return pool.minByOrNull { kotlin.math.abs(it.height - targetHeight) } ?: streams.first()
+    private fun pickVideoStream(
+        streams: List<org.schabi.newpipe.extractor.stream.VideoStream>,
+        quality: AudioQuality,
+    ): org.schabi.newpipe.extractor.stream.VideoStream {
+        val preferredHeight = if (quality == AudioQuality.LOW) 480 else 720
+        val fallbackHeight = if (preferredHeight == 720) 480 else 720
+        return streams.firstOrNull { it.height == preferredHeight }
+            ?: streams.firstOrNull { it.height == fallbackHeight }
+            ?: streams.filter { it.height in 1..preferredHeight }.maxByOrNull { it.height }
+            ?: streams.minByOrNull { kotlin.math.abs(it.height - preferredHeight) }
+            ?: streams.first()
     }
 
     private inner class NewPipeSearchSession(
@@ -320,9 +353,21 @@ class NewPipeMusicSource @Inject constructor(
 
             val songs = page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toSongOrNull() }
             val playlists = page.items.filterIsInstance<PlaylistInfoItem>().map { it.toSummary() }
+            val artists = page.items.filterIsInstance<ChannelInfoItem>().mapNotNull { item ->
+                val url = item.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val name = item.name?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                ArtistSummary(
+                    name = name,
+                    url = url,
+                    thumbnailUrl = item.thumbnails.bestThumbnail(),
+                    subscriberCount = item.subscriberCount.takeIf { it >= 0L },
+                    verified = item.isVerified,
+                )
+            }
             SearchPage(
                 songs = songs,
                 playlists = playlists,
+                artists = artists,
                 hasMore = nextPage != null,
             )
         }

@@ -42,7 +42,14 @@ class SettingsRepositoryImpl @Inject constructor(
         val SPEED = floatPreferencesKey("playback_speed")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
     val MUSIC_VIDEO = booleanPreferencesKey("music_video_enabled")
+        val AUTO_UPDATE = booleanPreferencesKey("auto_update_enabled")
         val ALBUM_VIEW_MODE = booleanPreferencesKey("album_view_mode")
+    val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
+    val SPOTIFY_CANVAS = booleanPreferencesKey("spotify_canvas_enabled")
+    val SPOTIFY_ACCESS_TOKEN = stringPreferencesKey("spotify_access_token")
+    val SPOTIFY_CLIENT_ID = stringPreferencesKey("spotify_client_id")
+    val SPOTIFY_CLIENT_SECRET = stringPreferencesKey("spotify_client_secret")
+    val APPLE_MUSIC_TOKEN = stringPreferencesKey("apple_music_token")
         val DISPLAY_NAME = stringPreferencesKey("display_name")
         val PROFILE_PICTURE_PATH = stringPreferencesKey("profile_picture_path")
     }
@@ -66,7 +73,14 @@ class SettingsRepositoryImpl @Inject constructor(
                 playbackSpeed = prefs[Keys.SPEED] ?: 1f,
                 downloadOverWifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
                 musicVideoEnabled = prefs[Keys.MUSIC_VIDEO] ?: true,
+                autoUpdateEnabled = prefs[Keys.AUTO_UPDATE] ?: true,
                 albumViewMode = prefs[Keys.ALBUM_VIEW_MODE] ?: false,
+                autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: true,
+                spotifyCanvasEnabled = prefs[Keys.SPOTIFY_CANVAS] ?: true,
+                spotifyAccessToken = prefs[Keys.SPOTIFY_ACCESS_TOKEN].orEmpty(),
+                spotifyClientId = prefs[Keys.SPOTIFY_CLIENT_ID].orEmpty(),
+                spotifyClientSecret = prefs[Keys.SPOTIFY_CLIENT_SECRET].orEmpty(),
+                appleMusicDeveloperToken = prefs[Keys.APPLE_MUSIC_TOKEN].orEmpty(),
                 displayName = prefs[Keys.DISPLAY_NAME].orEmpty(),
                 profilePicturePath = prefs[Keys.PROFILE_PICTURE_PATH],
             )
@@ -96,8 +110,16 @@ class SettingsRepositoryImpl @Inject constructor(
 
     override suspend fun setDownloadOverWifiOnly(enabled: Boolean) = edit { it[Keys.WIFI_ONLY] = enabled }
     override suspend fun setMusicVideoEnabled(enabled: Boolean) = edit { it[Keys.MUSIC_VIDEO] = enabled }
+    override suspend fun setAutoUpdateEnabled(enabled: Boolean) = edit { it[Keys.AUTO_UPDATE] = enabled }
 
     override suspend fun setAlbumViewMode(enabled: Boolean) = edit { it[Keys.ALBUM_VIEW_MODE] = enabled }
+
+    override suspend fun setAutoPlayNext(enabled: Boolean) = edit { it[Keys.AUTO_PLAY_NEXT] = enabled }
+    override suspend fun setSpotifyCanvasEnabled(enabled: Boolean) = edit { it[Keys.SPOTIFY_CANVAS] = enabled }
+    override suspend fun setSpotifyAccessToken(token: String) = edit { it[Keys.SPOTIFY_ACCESS_TOKEN] = token.trim() }
+    override suspend fun setSpotifyClientId(key: String) = edit { it[Keys.SPOTIFY_CLIENT_ID] = key.trim() }
+    override suspend fun setSpotifyClientSecret(key: String) = edit { it[Keys.SPOTIFY_CLIENT_SECRET] = key.trim() }
+    override suspend fun setAppleMusicDeveloperToken(key: String) = edit { it[Keys.APPLE_MUSIC_TOKEN] = key.trim() }
 
     override suspend fun setDisplayName(name: String) = edit { it[Keys.DISPLAY_NAME] = name.trim() }
 

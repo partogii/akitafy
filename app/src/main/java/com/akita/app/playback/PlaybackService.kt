@@ -3,6 +3,7 @@ package com.akita.app.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackParameters
@@ -15,6 +16,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import androidx.core.net.toUri
 import com.akita.app.MainActivity
 import com.akita.app.data.local.QueueDao
@@ -27,9 +30,12 @@ import com.akita.app.domain.model.AppSettings
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.repository.LibraryRepository
 import com.akita.app.domain.repository.MusicRepository
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -69,6 +75,10 @@ class PlaybackService : MediaSessionService() {
 
     /** Songs heard during this service session, used to keep autoplay from repeating. */
     private val playedSongIds = LinkedHashSet<String>()
+
+    /** The song id for which we have already queued related tracks, to avoid duplicate fetches. */
+    private var queuedRelatedFor: String? = null
+    private var queueRelatedJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -156,6 +166,32 @@ class PlaybackService : MediaSessionService() {
     // ---------------------------------------------------------------- session resumption
 
     private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                .buildUpon()
+                .add(SessionCommand(AKITA_SKIP_TO_AUTOPLAY, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            if (customCommand.customAction == AKITA_SKIP_TO_AUTOPLAY) {
+                skipOrAutoplay(notifyWhenUnavailable = true)
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
+
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controllerInfo: MediaSession.ControllerInfo,
@@ -335,8 +371,9 @@ class PlaybackService : MediaSessionService() {
             if (song != null) {
                 playedSongIds += song.id
                 if (player.playWhenReady) {
-                    scope.launch { libraryRepository.recordPlayed(song) }
+                    scope.launch { runCatching { libraryRepository.recordPlayed(song) } }
                 }
+                scheduleQueueRelatedForCurrent(song)
             }
         }
 
@@ -350,7 +387,14 @@ class PlaybackService : MediaSessionService() {
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
             scheduleSave()
-            if (timeline.isEmpty) playedSongIds.clear()
+            if (timeline.isEmpty) {
+                playedSongIds.clear()
+                queuedRelatedFor = null
+                queueRelatedJob?.cancel()
+                queueRelatedJob = null
+            } else {
+                player.currentMediaItem?.toSongOrNull()?.let(::scheduleQueueRelatedForCurrent)
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -407,18 +451,38 @@ class PlaybackService : MediaSessionService() {
 
     // ---------------------------------------------------------------- autoplay
 
+    /** Called when playback ends: advance if queued, otherwise append a diversified related track. */
+    private fun maybeAutoplayNext() = skipOrAutoplay(notifyWhenUnavailable = false)
+
     /**
-     * When the queue ends, ask NewPipe for related videos of the song that just finished. The
-     * song title is never used as a search query here: that is what produced repeated matches.
-     * Last.fm is only consulted when related videos are unavailable and a key is configured.
+     * Advances to the next queued item, or appends one related track when the queue is exhausted.
+     * Manual skip passes [notifyWhenUnavailable] so the user gets feedback instead of playback
+     * silently pausing. End-of-track autoplay keeps its quieter behaviour.
      */
-    private fun maybeAutoplayNext() {
+    private fun skipOrAutoplay(notifyWhenUnavailable: Boolean) {
+        if (player.mediaItemCount == 0) return
+        if (player.hasNextMediaItem()) {
+            player.seekToNextMediaItem()
+            if (!player.isPlaying) player.play()
+            return
+        }
         if (autoplayJob?.isActive == true) return
         val current = player.currentMediaItem?.toSongOrNull() ?: return
         playedSongIds += current.id
         autoplayJob = scope.launch {
             val settings = settingsRepository.settings.first()
-            if (!settings.autoPlayNext) return@launch
+            if (!settings.autoPlayNext) {
+                if (notifyWhenUnavailable) playbackMessages.post("No more songs in the queue")
+                return@launch
+            }
+            queueRelatedJob?.join()
+            if (player.currentMediaItem?.mediaId != current.id) return@launch
+            if (player.hasNextMediaItem()) {
+                player.seekToNextMediaItem()
+                player.prepare()
+                player.play()
+                return@launch
+            }
             val next = findAutoplayNext(current, settings)
             // The user may have started something else while related tracks were loading.
             if (player.currentMediaItem?.mediaId != current.id) return@launch
@@ -434,22 +498,77 @@ class PlaybackService : MediaSessionService() {
     }
 
     private suspend fun findAutoplayNext(current: Song, settings: AppSettings): Song? {
-        val currentTitle = current.title.trim().lowercase()
-        fun isEligible(song: Song): Boolean =
-            song.id != current.id &&
-                song.id !in playedSongIds &&
-                !song.isLive &&
-                song.title.trim().lowercase() != currentTitle
-
-        val related = runCatching {
-            musicRepository.relatedSongs(current.id, limit = 30)
-        }.getOrDefault(emptyList())
-        related.firstOrNull(::isEligible)?.let { return it }
-
-        if (settings.lastFmApiKey.isBlank()) return null
-        val similar = runCatching {
-            musicRepository.lastFmSimilarSongs(current, limit = 20)
-        }.getOrDefault(emptyList())
-        return similar.firstOrNull(::isEligible)
+        return rankedRelatedSongs(current, settings).firstOrNull()
     }
+
+    private suspend fun queueRelatedForCurrent(current: Song) {
+        val settings = settingsRepository.settings.first()
+        if (!settings.autoPlayNext) return
+        if (player.currentMediaItem?.mediaId != current.id || player.hasNextMediaItem()) return
+        val toQueue = rankedRelatedSongs(current, settings).take(10)
+        if (toQueue.isEmpty()) return
+        if (player.currentMediaItem?.mediaId != current.id) return
+        withContext(Dispatchers.Main.immediate) {
+            if (player.currentMediaItem?.mediaId != current.id || player.hasNextMediaItem()) {
+                return@withContext
+            }
+            player.addMediaItems(toQueue.map { it.toMediaItem() })
+            scheduleSave()
+        }
+    }
+
+    private fun scheduleQueueRelatedForCurrent(current: Song) {
+        if (player.hasNextMediaItem() || queuedRelatedFor == current.id) return
+        queueRelatedJob?.cancel()
+        queuedRelatedFor = current.id
+        queueRelatedJob = scope.launch { queueRelatedForCurrent(current) }
+    }
+
+    private suspend fun rankedRelatedSongs(current: Song, settings: AppSettings): List<Song> {
+        val recentIds = bestEffort { libraryRepository.recentlyPlayedIds(7) }.orEmpty().toSet()
+        val lastFm = if (settings.lastFmApiKey.isNotBlank()) {
+            bestEffort { musicRepository.lastFmSimilarSongs(current, limit = 20) }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val similarArtists = if (settings.lastFmApiKey.isNotBlank()) {
+            bestEffort { musicRepository.songsFromSimilarArtists(current, limit = 10) }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val artistQuery = cleanMusicSearchArtist(current.artist)
+        val artistSongs = if (artistQuery.isNotBlank()) {
+            bestEffort { musicRepository.searchMusicSongs(artistQuery, limit = 10) }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val genreSongs = bestEffort {
+            musicRepository.genreFor(current)?.let { genre ->
+                musicRepository.songsForGenre(genre, limit = 12)
+            }.orEmpty()
+        }.orEmpty()
+        return rankRelatedSongs(
+            current,
+            lastFm,
+            similarArtists,
+            artistSongs,
+            genreSongs,
+            playedSongIds + recentIds,
+        )
+    }
+
+    private fun cleanMusicSearchArtist(artist: String): String =
+        artist.trim()
+            .replace(Regex("\\s*[-–—]\\s*Topic$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+VEVO$", RegexOption.IGNORE_CASE), "")
+            .trim()
+
+    private suspend fun <T> bestEffort(block: suspend () -> T): T? =
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
 }

@@ -1,5 +1,9 @@
 package com.akita.app.ui.screens.nowplaying
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -37,7 +41,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -89,11 +93,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.akita.app.cast.CastSessionHelper
 import com.akita.app.core.openInBrave
 import com.akita.app.core.shareSong
 import com.akita.app.domain.model.LyricLine
@@ -110,6 +125,7 @@ import com.akita.app.ui.player.PlayerViewModel
 import com.akita.app.ui.screens.lyrics.LyricsViewModel
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 
 @Composable
 fun NowPlayingScreen(
@@ -126,11 +142,33 @@ fun NowPlayingScreen(
     val lyricsState by lyricsViewModel.state.collectAsStateWithLifecycle()
     val song = state.currentSong
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val originalOrientation = remember(activity) {
+        activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    val castHelper = remember { CastSessionHelper(context) }
+    DisposableEffect(castHelper) {
+        castHelper.onSessionStartedCallback = {
+            val s = state.currentSong
+            if (s != null) {
+                viewModel.viewModelScope.launch {
+                    val stream = viewModel.resolveAudioStream(s.id)
+                    castHelper.loadMedia(stream?.url ?: s.url, s.title, s.displayArtist)
+                }
+            }
+        }
+        castHelper.addListener()
+        onDispose {
+            castHelper.onSessionStartedCallback = null
+            castHelper.removeListener()
+        }
+    }
     var actionsOpen by remember { mutableStateOf(false) }
     var fullscreenLyrics by remember { mutableStateOf(false) }
     var speedSheetOpen by remember { mutableStateOf(false) }
-    val albumViewMode = settings.albumViewMode
     var videoMode by remember { mutableStateOf(false) }
+    var videoLoading by remember { mutableStateOf(false) }
+    var noMusicVideoAvailable by remember(song?.id) { mutableStateOf(false) }
     var videoFullscreen by remember { mutableStateOf(false) }
     var videoPositionMs by remember { mutableStateOf(0L) }
     var videoDurationMs by remember { mutableStateOf(0L) }
@@ -139,46 +177,142 @@ fun NowPlayingScreen(
     val videoPlayer = remember { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     val scope = rememberCoroutineScope()
 
+    LaunchedEffect(activity, videoMode, videoFullscreen) {
+        val currentActivity = activity ?: return@LaunchedEffect
+        val insetsController = WindowCompat.getInsetsController(
+            currentActivity.window,
+            currentActivity.window.decorView,
+        )
+        if (videoFullscreen) {
+            currentActivity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            insetsController.systemBarsBehavior =
+                androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            currentActivity.requestedOrientation = if (videoMode) {
+                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            } else {
+                originalOrientation
+            }
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.let { currentActivity ->
+                currentActivity.requestedOrientation = originalOrientation
+                WindowCompat.getInsetsController(
+                    currentActivity.window,
+                    currentActivity.window.decorView,
+                ).show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
     /** Leaves video mode, seeks the audio player to [position] and resumes playback if it was playing. */
-    fun stopVideo(position: Long? = null) {
+    fun stopVideo(position: Long? = null, resumeAudio: Boolean = true) {
         val player = videoPlayer.value
         val target = position ?: player?.currentPosition ?: state.positionMs
+        val shouldResumeAudio = resumeAudio && resumeAudioAfterVideo
+        resumeAudioAfterVideo = false
         player?.release()
         videoPlayer.value = null
         videoFullscreen = false
         videoMode = false
         videoIsPlaying = false
         viewModel.seekTo(target)
-        if (resumeAudioAfterVideo) {
-            resumeAudioAfterVideo = false
-            if (!state.isPlaying) viewModel.togglePlayPause()
-        }
+        viewModel.setAudioMuted(false)
+        if (shouldResumeAudio) viewModel.play()
     }
 
     fun startVideo() {
-        val songId = song?.id ?: return
+        val currentSong = song ?: return
         if (videoMode) return
+        if (videoLoading) return
+        noMusicVideoAvailable = false
+        videoLoading = true
         resumeAudioAfterVideo = state.isPlaying
-        if (state.isPlaying) viewModel.togglePlayPause()
+        viewModel.setAudioMuted(true)
         scope.launch {
-            val stream = viewModel.resolveVideoStream(songId)
-            if (stream == null) {
-                if (resumeAudioAfterVideo) {
-                    resumeAudioAfterVideo = false
-                    viewModel.togglePlayPause()
+            try {
+                val stream = try {
+                    viewModel.resolveVideoStream(currentSong)
+                } catch (cancelled: CancellationException) {
+                    stopVideo()
+                    throw cancelled
+                } catch (error: Exception) {
+                    stopVideo()
+                    Toast.makeText(context, error.message ?: "Could not load music video.", Toast.LENGTH_LONG).show()
+                    return@launch
                 }
-                return@launch
+                if (stream == null) {
+                    noMusicVideoAvailable = true
+                    stopVideo()
+                    return@launch
+                }
+                var createdPlayer: androidx.media3.exoplayer.ExoPlayer? = null
+                try {
+                    val player = androidx.media3.exoplayer.ExoPlayer.Builder(context)
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(C.USAGE_MEDIA)
+                                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                                .build(),
+                            true,
+                        )
+                        .build()
+                    createdPlayer = player
+                    player.addListener(
+                        object : androidx.media3.common.Player.Listener {
+                            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                                Toast.makeText(
+                                    context,
+                                    error.message ?: "Music video playback failed.",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        },
+                    )
+                    val videoMediaItem = MediaItem.fromUri(stream.videoUrl)
+                    val audioUrl = stream.audioUrl
+                    if (audioUrl == null) {
+                        player.setMediaItem(videoMediaItem)
+                    } else {
+                        val mediaSourceFactory = DefaultMediaSourceFactory(context)
+                        player.setMediaSource(
+                            MergingMediaSource(
+                                true,
+                                mediaSourceFactory.createMediaSource(videoMediaItem),
+                                mediaSourceFactory.createMediaSource(MediaItem.fromUri(audioUrl)),
+                            ),
+                        )
+                    }
+                    player.prepare()
+                    val startPositionMs = viewModel.state.value.positionMs
+                    player.seekTo(startPositionMs)
+                    player.playWhenReady = true
+                    videoPlayer.value = player
+                    videoPositionMs = startPositionMs
+                    videoDurationMs = 0L
+                    videoIsPlaying = true
+                    videoMode = true
+                } catch (cancelled: CancellationException) {
+                    if (createdPlayer != null && videoPlayer.value !== createdPlayer) {
+                        createdPlayer?.release()
+                    }
+                    stopVideo()
+                    throw cancelled
+                } catch (error: Exception) {
+                    if (createdPlayer != null && videoPlayer.value !== createdPlayer) {
+                        createdPlayer?.release()
+                    }
+                    stopVideo()
+                    Toast.makeText(context, error.message ?: "Could not start music video.", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                videoLoading = false
             }
-            val player = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
-            player.setMediaItem(androidx.media3.common.MediaItem.fromUri(stream.url))
-            player.prepare()
-            player.seekTo(state.positionMs)
-            player.playWhenReady = true
-            videoPlayer.value = player
-            videoPositionMs = state.positionMs
-            videoDurationMs = 0L
-            videoIsPlaying = true
-            videoMode = true
         }
     }
 
@@ -213,9 +347,10 @@ fun NowPlayingScreen(
                 videoPlayer.value = null
                 videoMode = false
                 viewModel.seekTo(target)
+                viewModel.setAudioMuted(false)
                 if (resumeAudioAfterVideo) {
                     resumeAudioAfterVideo = false
-                    viewModel.togglePlayPause()
+                    viewModel.play()
                 }
             }
         }
@@ -229,9 +364,10 @@ fun NowPlayingScreen(
             videoFullscreen = false
             videoMode = false
             videoIsPlaying = false
+            viewModel.setAudioMuted(false)
             if (resumeAudioAfterVideo) {
                 resumeAudioAfterVideo = false
-                if (!state.isPlaying) viewModel.togglePlayPause()
+                viewModel.play()
             }
         }
     }
@@ -244,6 +380,17 @@ fun NowPlayingScreen(
     if (song == null) {
         LaunchedEffect(Unit) { onBack() }
         return
+    }
+
+    val playbackPositionMs = if (videoMode) videoPositionMs else state.positionMs
+    val controlsState = if (videoMode) {
+        state.copy(
+            isPlaying = videoIsPlaying,
+            positionMs = videoPositionMs,
+            durationMs = videoDurationMs.takeIf { it > 0L } ?: state.durationMs,
+        )
+    } else {
+        state
     }
 
     LaunchedEffect(song.id) {
@@ -282,20 +429,16 @@ fun NowPlayingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp),
+                .padding(horizontal = if (videoMode) 0.dp else 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             NowPlayingTopBar(
                 onBack = onBack,
                 onOpenQueue = onOpenQueue,
-                onToggleAlbumView = {
-                    settingsViewModel.setAlbumViewMode(!albumViewMode)
-                },
-                albumViewMode = albumViewMode,
-                showWatchVideo = settings.musicVideoEnabled && !videoMode,
-                onWatchVideo = { startVideo() },
-                showAudioOnly = videoMode,
-                onAudioOnly = { stopVideo() },
+                showMusicVideo = settings.musicVideoEnabled && !videoMode,
+                musicVideoLoading = videoLoading,
+                musicVideoUnavailable = settings.musicVideoEnabled && noMusicVideoAvailable,
+                onMusicVideo = { startVideo() },
             )
             Spacer(Modifier.height(10.dp))
 
@@ -311,9 +454,10 @@ fun NowPlayingScreen(
                         isPlaying = videoIsPlaying,
                         isFullscreen = false,
                         onToggleFullscreen = { videoFullscreen = true },
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        onAudioOnly = { stopVideo() },
                     )
-                } else if (!videoMode && albumViewMode) {
+                } else {
                     AsyncImage(
                         model = com.akita.app.core.HighResThumbnail.url(song),
                         contentDescription = "Album art",
@@ -323,13 +467,6 @@ fun NowPlayingScreen(
                             .padding(horizontal = 16.dp)
                             .aspectRatio(1f)
                             .background(MaterialTheme.colorScheme.surfaceContainer),
-                    )
-                } else {
-                    val artSize = minOf(maxWidth - 32.dp, 330.dp)
-                    Vinyl(
-                        coverUrl = com.akita.app.core.HighResThumbnail.url(song),
-                        isPlaying = state.isPlaying,
-                        size = artSize,
                     )
                 }
             }
@@ -341,13 +478,39 @@ fun NowPlayingScreen(
                 onToggleLike = viewModel::toggleLike,
             )
             Spacer(Modifier.height(10.dp))
-            SeekBar(state = state, onSeek = viewModel::seekTo)
+            SeekBar(
+                state = controlsState,
+                onSeek = { position ->
+                    when {
+                        videoMode -> videoPlayer.value?.seekTo(position)
+                        !videoLoading -> viewModel.seekTo(position)
+                    }
+                },
+            )
             Spacer(Modifier.height(10.dp))
             TransportControls(
-                state = state,
-                onTogglePlay = viewModel::togglePlayPause,
-                onNext = viewModel::next,
-                onPrevious = viewModel::previous,
+                state = controlsState,
+                onTogglePlay = {
+                    if (videoMode) {
+                        videoPlayer.value?.let { player ->
+                            if (player.isPlaying) player.pause() else player.play()
+                        }
+                    } else if (!videoLoading) {
+                        viewModel.togglePlayPause()
+                    }
+                },
+                onNext = {
+                    if (!videoLoading) {
+                        if (videoMode) stopVideo(resumeAudio = false)
+                        viewModel.next()
+                    }
+                },
+                onPrevious = {
+                    if (!videoLoading) {
+                        if (videoMode) stopVideo(resumeAudio = false)
+                        viewModel.previous()
+                    }
+                },
                 onToggleShuffle = viewModel::toggleShuffle,
                 onCycleRepeat = viewModel::cycleRepeat,
             )
@@ -382,7 +545,7 @@ fun NowPlayingScreen(
                 }
                 IconButton(onClick = onOpenQueue) {
                     Icon(
-                        Icons.Rounded.QueueMusic,
+                        Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = "Queue",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -418,10 +581,15 @@ fun NowPlayingScreen(
             Spacer(Modifier.height(12.dp))
             NowPlayingLyricsSection(
                 song = song,
-                positionMs = state.positionMs,
+                positionMs = playbackPositionMs,
                 lyricsState = lyricsState,
                 lyricsViewModel = lyricsViewModel,
-                onSeek = viewModel::seekTo,
+                onSeek = { position ->
+                    when {
+                        videoMode -> videoPlayer.value?.seekTo(position)
+                        !videoLoading -> viewModel.seekTo(position)
+                    }
+                },
                 onExpand = { fullscreenLyrics = true },
             )
 
@@ -443,6 +611,7 @@ fun NowPlayingScreen(
                     isFullscreen = true,
                     onToggleFullscreen = { videoFullscreen = false },
                     modifier = Modifier.fillMaxWidth(),
+                    onAudioOnly = { stopVideo() },
                 )
             }
         }
@@ -456,8 +625,13 @@ fun NowPlayingScreen(
                 song = song,
                 lyricsState = lyricsState,
                 lyricsViewModel = lyricsViewModel,
-                positionMs = state.positionMs,
-                onSeek = viewModel::seekTo,
+                positionMs = playbackPositionMs,
+                onSeek = { position ->
+                    when {
+                        videoMode -> videoPlayer.value?.seekTo(position)
+                        !videoLoading -> viewModel.seekTo(position)
+                    }
+                },
                 onClose = { fullscreenLyrics = false },
             )
         }
@@ -481,16 +655,25 @@ fun NowPlayingScreen(
             onDismiss = { actionsOpen = false },
             onPlayNext = { viewModel.playNext(song) },
             onAddToQueue = { viewModel.addToQueue(song) },
+            onPlayRadio = { viewModel.playRadio(song) },
             onOpenInBrave = { context.openInBrave(song.url) },
             onShare = { context.shareSong(song.title, song.displayArtist, song.url) },
         )
     }
 
+    BackHandler(enabled = videoFullscreen) { videoFullscreen = false }
     BackHandler(enabled = fullscreenLyrics) { fullscreenLyrics = false }
 }
 
 @Composable
-private fun NowPlayingTopBar(onBack: () -> Unit, onOpenQueue: () -> Unit, onToggleAlbumView: () -> Unit, albumViewMode: Boolean, showWatchVideo: Boolean, onWatchVideo: () -> Unit, showAudioOnly: Boolean, onAudioOnly: () -> Unit) {
+private fun NowPlayingTopBar(
+    onBack: () -> Unit,
+    onOpenQueue: () -> Unit,
+    showMusicVideo: Boolean,
+    musicVideoLoading: Boolean,
+    musicVideoUnavailable: Boolean,
+    onMusicVideo: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -507,22 +690,27 @@ private fun NowPlayingTopBar(onBack: () -> Unit, onOpenQueue: () -> Unit, onTogg
             modifier = Modifier.weight(1f),
             textAlign = TextAlign.Center,
         )
-        if (showWatchVideo) {
-            IconButton(onClick = onWatchVideo) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Watch Video")
-            }
-        }
-        if (showAudioOnly) {
-            TextButton(onClick = onAudioOnly) { Text("Audio Only") }
-        }
-        IconButton(onClick = onToggleAlbumView) {
-            Icon(
-                if (albumViewMode) Icons.Rounded.QueueMusic else Icons.Rounded.QueueMusic,
-                contentDescription = if (albumViewMode) "Switch to vinyl view" else "Switch to album view",
+        if (musicVideoUnavailable) {
+            Text(
+                text = "No MV found",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelSmall,
             )
         }
-        IconButton(onClick = onOpenQueue) {
-            Icon(Icons.Rounded.QueueMusic, contentDescription = "Queue")
+        if (musicVideoLoading) {
+            Text(
+                text = "Loading MV...",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        } else if (showMusicVideo) {
+            TextButton(onClick = onMusicVideo) {
+                Text(
+                    if (musicVideoUnavailable) "Retry" else "MV",
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }
@@ -1202,60 +1390,145 @@ private fun VideoPane(
     isPlaying: Boolean,
     isFullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
+    onAudioOnly: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
+    var controlsVisible by remember(player) { mutableStateOf(true) }
+    var verticalDragDistance by remember { mutableStateOf(0f) }
     val progress = if (durationMs > 0L) {
         (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else {
         0f
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    LaunchedEffect(controlsVisible, isPlaying) {
+        if (controlsVisible && isPlaying) {
+            kotlinx.coroutines.delay(3_000)
+            controlsVisible = false
+        }
+    }
+
+    val paneModifier = if (isFullscreen) {
+        Modifier.fillMaxSize()
+    } else {
+        modifier.fillMaxWidth().aspectRatio(16f / 9f)
+    }
+
+    Box(
+        modifier = paneModifier
+            .then(
+                if (isFullscreen) {
+                    Modifier.pointerInput(isFullscreen) {
+                        detectVerticalDragGestures(
+                            onDragStart = { verticalDragDistance = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                verticalDragDistance += dragAmount
+                                change.consume()
+                            },
+                            onDragEnd = {
+                                if (verticalDragDistance > 80f) onToggleFullscreen()
+                                verticalDragDistance = 0f
+                            },
+                            onDragCancel = { verticalDragDistance = 0f },
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         AndroidView(
-            factory = { ctx ->
-                android.view.SurfaceView(ctx).also { view -> player.setVideoSurfaceView(view) }
+            factory = { context ->
+                PlayerView(context).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    this.player = player
+                }
             },
-            update = { view -> player.setVideoSurfaceView(view) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(16f / 9f)
-                .background(Color.Black),
+            update = { view ->
+                if (view.player !== player) view.player = player
+            },
+            onRelease = { it.player = null },
+            modifier = Modifier.matchParentSize().background(Color.Black),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable { controlsVisible = !controlsVisible },
+        )
+
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.matchParentSize(),
         ) {
-            IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
-                Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    contentDescription = if (isPlaying) "Pause video" else "Play video",
-                )
-            }
-            Slider(
-                value = if (dragging) dragValue else progress,
-                onValueChange = {
-                    dragging = true
-                    dragValue = it
-                },
-                onValueChangeFinished = {
-                    if (durationMs > 0L) player.seekTo((dragValue * durationMs).toLong())
-                    dragging = false
-                },
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = formatDuration(positionMs),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            IconButton(onClick = onToggleFullscreen) {
-                Icon(
-                    imageVector = Icons.Rounded.Fullscreen,
-                    contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
-                )
+            Box(Modifier.fillMaxSize()) {
+                TextButton(
+                    onClick = onAudioOnly,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), CircleShape),
+                ) {
+                    Text("Audio Only", color = Color.White, fontSize = 12.sp)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.62f))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { if (player.isPlaying) player.pause() else player.play() }) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause video" else "Play video",
+                            tint = Color.White,
+                        )
+                    }
+                    Slider(
+                        value = if (dragging) dragValue else progress,
+                        onValueChange = {
+                            dragging = true
+                            dragValue = it
+                        },
+                        onValueChangeFinished = {
+                            if (durationMs > 0L) player.seekTo((dragValue * durationMs).toLong())
+                            dragging = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = Color.White,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                        ),
+                    )
+                    Text(
+                        text = "${formatDuration(positionMs)} / ${formatDuration(durationMs)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                    IconButton(onClick = onToggleFullscreen) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = if (isFullscreen) "Exit fullscreen" else "Fullscreen",
+                            tint = Color.White,
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): android.app.Activity? = when (this) {
+    is android.app.Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

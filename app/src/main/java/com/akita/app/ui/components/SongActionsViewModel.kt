@@ -21,8 +21,9 @@ class SongActionsViewModel @Inject constructor(
     private val downloadRepository: DownloadRepository,
 ) : ViewModel() {
 
+    /** Null until the library emits, so the picker can show a loading state instead of create mode. */
     val playlists = libraryRepository.observePlaylists()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun observeLiked(songId: String): Flow<Boolean> = libraryRepository.observeIsLiked(songId)
 

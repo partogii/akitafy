@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,11 +78,13 @@ private val sleepOptions = listOf(0, 10, 15, 30, 45, 60, 90)
 @Composable
 fun SettingsScreen(
     onOpenAbout: () -> Unit,
+    onCheckForUpdates: () -> Unit = {},
     viewModel: SettingsViewModel = hiltViewModel(),
     playerViewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showApiKeyDialog by remember { mutableStateOf(false) }
     var showLastFmKeyDialog by remember { mutableStateOf(false) }
@@ -100,32 +103,6 @@ fun SettingsScreen(
         ActivityResultContracts.PickVisualMedia(),
     ) { uri ->
         if (uri != null) pendingProfileUri = uri
-    }
-
-    if (pendingProfileUri != null) {
-        AlertDialog(
-            onDismissRequest = { pendingProfileUri = null },
-            title = { Text("Crop profile picture") },
-            text = {
-                AsyncImage(
-                    model = pendingProfileUri,
-                    contentDescription = "Preview",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(200.dp)
-                        .clip(CircleShape),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    CoverStore.cropAndSave(context, pendingProfileUri!!, "profile", true)?.let(viewModel::setProfilePicturePath)
-                    pendingProfileUri = null
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingProfileUri = null }) { Text("Cancel") }
-            },
-        )
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -151,7 +128,8 @@ fun SettingsScreen(
         if (text != null) viewModel.importBackup(text)
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
         item {
             Text(
                 text = "Settings",
@@ -162,6 +140,7 @@ fun SettingsScreen(
 
         item { SectionHeader("Profile") }
         item {
+            val profilePicturePath = settings.profilePicturePath
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -180,9 +159,9 @@ fun SettingsScreen(
                         },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (!settings.profilePicturePath.isNullOrBlank()) {
+                    if (!profilePicturePath.isNullOrBlank()) {
                         AsyncImage(
-                            model = settings.profilePicturePath,
+                            model = File(profilePicturePath),
                             contentDescription = "Profile picture",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -257,8 +236,9 @@ fun SettingsScreen(
             SettingRow(
                 icon = Icons.Rounded.Download,
                 title = "Download quality",
-                subtitle = settings.downloadQuality.label,
-                onClick = { qualityTarget = QualityTarget.DOWNLOAD },
+                subtitle = "Highest available",
+                onClick = {},
+                enabled = false,
             )
         }
         item {
@@ -282,10 +262,38 @@ fun SettingsScreen(
         item {
             SwitchRow(
                 title = "Music Video",
-                subtitle = "Show Watch Video button on Now Playing",
+                subtitle = "Show MV button on Now Playing",
                 checked = settings.musicVideoEnabled,
                 onCheckedChange = viewModel::setMusicVideoEnabled,
             )
+        }
+        item {
+            SwitchRow(
+                title = "Spotify Canvas",
+                subtitle = "Looping Canvas behind album art on Now Playing",
+                checked = settings.spotifyCanvasEnabled,
+                onCheckedChange = viewModel::setSpotifyCanvasEnabled,
+            )
+        }
+        item {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                Text("Playback speed", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = String.format("%.2f×", settings.playbackSpeed),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Slider(
+                    value = settings.playbackSpeed.coerceIn(0.75f, 1.25f),
+                    onValueChange = { viewModel.setPlaybackSpeed(it) },
+                    valueRange = 0.75f..1.25f,
+                    steps = ((1.25f - 0.75f) / 0.05f).toInt() - 1,
+                )
+                androidx.compose.material3.TextButton(onClick = { viewModel.setPlaybackSpeed(1f) }) {
+                    Text("Reset to 1.00×")
+                }
+            }
         }
         item {
             SettingRow(
@@ -309,23 +317,6 @@ fun SettingsScreen(
                 title = "Equalizer preset",
                 subtitle = if (settings.equalizerEnabled) settings.equalizerPreset else "Enable the equalizer first",
                 onClick = { if (settings.equalizerEnabled) showEqualizerDialog = true },
-            )
-        }
-
-        item {
-            SettingRow(
-                icon = Icons.Rounded.Info,
-                title = "Reverb",
-                subtitle = playerViewModel.state.collectAsStateWithLifecycle().value.reverbPreset,
-                onClick = { showReverbDialog = true },
-            )
-        }
-        item {
-            Text(
-                text = "Best experienced with headphones.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp),
             )
         }
 
@@ -384,6 +375,33 @@ fun SettingsScreen(
             )
         }
 
+        item { SectionHeader("Updates") }
+        item {
+            SwitchRow(
+                title = "Check for updates automatically",
+                subtitle = "Check GitHub when Akita opens. Turn off to stay on this version.",
+                checked = settings.autoUpdateEnabled,
+                onCheckedChange = viewModel::setAutoUpdateEnabled,
+            )
+        }
+        item {
+            val availableUpdate = updateState.available
+            val updateError = updateState.error
+            val updateMessage = updateState.message
+            SettingRow(
+                icon = Icons.Rounded.Download,
+                title = "Check for updates now",
+                subtitle = when {
+                    updateState.isChecking -> "Checking GitHub releases…"
+                    availableUpdate != null -> "Version ${availableUpdate.version} is available"
+                    updateError != null -> updateError
+                    updateMessage != null -> updateMessage
+                    else -> "Check the latest Akita release"
+                },
+                onClick = onCheckForUpdates,
+            )
+        }
+
         item { SectionHeader("About") }
         item {
             SettingRow(
@@ -401,7 +419,20 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
             )
         }
-        item { Spacer(Modifier.height(24.dp)) }
+            item { Spacer(Modifier.height(24.dp)) }
+        }
+
+        pendingProfileUri?.let { uri ->
+            com.akita.app.ui.screens.crop.CropScreen(
+                imageUri = uri,
+                circular = true,
+                onCropped = { path ->
+                    viewModel.setProfilePicturePath(path)
+                    pendingProfileUri = null
+                },
+                onCancel = { pendingProfileUri = null },
+            )
+        }
     }
 
     if (showApiKeyDialog) {
@@ -431,16 +462,15 @@ fun SettingsScreen(
         )
     }
 
-    qualityTarget?.let { target ->
+    qualityTarget?.let {
         ChoiceDialog(
-            title = if (target == QualityTarget.STREAM) "Audio quality" else "Download quality",
+            title = "Audio quality",
             options = AudioQuality.entries.map { it.name to "${it.label}: ${it.description}" },
-            selected = if (target == QualityTarget.STREAM) settings.audioQuality.name else settings.downloadQuality.name,
+            selected = settings.audioQuality.name,
             onDismiss = { qualityTarget = null },
             onSelect = { name ->
                 val quality = AudioQuality.fromName(name)
-                if (target == QualityTarget.STREAM) viewModel.setAudioQuality(quality)
-                else viewModel.setDownloadQuality(quality)
+                viewModel.setAudioQuality(quality)
                 qualityTarget = null
             },
         )
@@ -529,7 +559,7 @@ fun SettingsScreen(
     }
 }
 
-private enum class QualityTarget { STREAM, DOWNLOAD }
+private enum class QualityTarget { STREAM }
 
 @Composable
 private fun SettingRow(
@@ -537,11 +567,12 @@ private fun SettingRow(
     title: String,
     subtitle: String,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -555,11 +586,13 @@ private fun SettingRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Icon(
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (enabled) {
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

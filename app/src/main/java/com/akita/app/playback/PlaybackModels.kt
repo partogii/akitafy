@@ -58,6 +58,8 @@ data class PlaybackUiState(
 
 const val AKITA_STREAM_SCHEME = "akita"
 
+const val AKITA_SKIP_TO_AUTOPLAY = "com.akita.app.action.SKIP_TO_AUTOPLAY"
+
 fun streamUri(videoId: String): String = "$AKITA_STREAM_SCHEME://stream/$videoId"
 
 fun videoIdFromStreamUri(uri: String): String? {

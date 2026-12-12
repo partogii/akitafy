@@ -109,6 +109,7 @@ fun LikedScreen(
             onDismiss = { actionsSong = null },
             onPlayNext = { playerViewModel.playNext(song) },
             onAddToQueue = { playerViewModel.addToQueue(song) },
+            onPlayRadio = { playerViewModel.playRadio(song) },
             onOpenInBrave = { context.openInBrave(song.url) },
             onShare = { context.shareSong(song.title, song.displayArtist, song.url) },
         )

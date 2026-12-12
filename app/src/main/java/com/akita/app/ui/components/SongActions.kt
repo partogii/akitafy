@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PlaylistAdd
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Queue
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
@@ -64,6 +65,7 @@ fun SongActionsSheet(
     onDismiss: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onPlayRadio: () -> Unit,
     onOpenInBrave: () -> Unit,
     onShare: () -> Unit,
     viewModel: SongActionsViewModel = hiltViewModel(),
@@ -118,6 +120,10 @@ fun SongActionsSheet(
                 onDismiss()
             }
             ActionRow(Icons.Rounded.Add, "Add to playlist") { showPlaylistPicker = true }
+            ActionRow(Icons.Rounded.Radio, "Start radio") {
+                onPlayRadio()
+                onDismiss()
+            }
             ActionRow(
                 icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 label = if (liked) "Remove from Liked songs" else "Add to Liked songs",
@@ -147,9 +153,10 @@ fun SongActionsSheet(
         }
     }
 
-    if (showPlaylistPicker) {
+    val playlists = viewModel.playlists.collectAsStateWithLifecycle().value
+    if (showPlaylistPicker && playlists != null) {
         PlaylistPickerDialog(
-            playlists = viewModel.playlists.collectAsStateWithLifecycle().value,
+            playlists = playlists,
             onDismiss = { showPlaylistPicker = false },
             onPick = { playlistId ->
                 viewModel.addToPlaylist(playlistId, song)
