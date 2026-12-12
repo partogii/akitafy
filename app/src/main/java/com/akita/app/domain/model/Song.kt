@@ -3,7 +3,7 @@ package com.akita.app.domain.model
 import kotlinx.serialization.Serializable
 
 /**
- * A playable track in the Akita catalog. [id] is the YouTube video id, which is the
+ * A playable track in the Akitafy catalog. [id] is the YouTube video id, which is the
  * stable identity used everywhere (Room, queues, downloads, lyrics cache).
  */
 @Serializable

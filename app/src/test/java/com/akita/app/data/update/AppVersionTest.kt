@@ -15,7 +15,7 @@ class AppVersionTest {
 
     @Test
     fun prefersVersionInReleaseNameWhenTagIsInconsistent() {
-        assertEquals("1.0.0", releaseVersionLabel("Akita v1.0.0", "1.1"))
+        assertEquals("1.0.0", releaseVersionLabel("Akitafy v1.0.0", "1.1"))
         assertEquals("2.0.1", releaseVersionLabel("", "v2.0.1"))
     }
 

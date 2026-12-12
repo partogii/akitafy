@@ -1,13 +1,13 @@
-# PROMPT FOR OPENCODE: Build "Akita" (Android music streaming app)
+# PROMPT FOR OPENCODE: Build "Akitafy" (Android music streaming app)
 
-You are a senior Android engineer. Build a complete, working Android app called **Akita**: a personal Spotify-style music player whose catalog is YouTube. Work in phases, make sure the project compiles and runs after every phase, and commit after each one. Before starting, write a short `PLAN.md` with the architecture and phases, then begin Phase 1 without waiting for approval.
+You are a senior Android engineer. Build a complete, working Android app called **Akitafy**: a personal music player whose catalog is YouTube. Work in phases, make sure the project compiles and runs after every phase, and commit after each one. Before starting, write a short `PLAN.md` with the architecture and phases, then begin Phase 1 without waiting for approval.
 
 ## 1. Platform and stack
 - Android only. Kotlin, Jetpack Compose (Material 3), min SDK 26, target SDK 35.
 - Architecture: MVVM + Clean Architecture (data / domain / ui), Hilt for DI, Kotlin Coroutines + Flow.
 - Playback: AndroidX **Media3** (ExoPlayer + `MediaSessionService`) running as a foreground service.
 - Local DB: Room. Settings: DataStore. Images: Coil. Background downloads: WorkManager.
-- Package name: `com.akita.app`. App name: "Akita". Dark theme by default, with a green/black Spotify-like color scheme (use original colors and icons, do not copy Spotify's branding or logo).
+- Package name: `com.akita.app`. App name: "Akitafy". Dark theme by default, with deep-black surfaces and a burgundy accent (`#8B1E22`); use the original skip-forward mark and warm ivory (`#F4EFE7`), not another brand's assets.
 
 ## 2. Search: covering all YouTube music
 - Primary: use **NewPipeExtractor** (https://github.com/TeamNewPipe/NewPipeExtractor) for search, metadata, and audio stream URLs. It needs no API key and can find essentially everything on YouTube.
@@ -48,8 +48,8 @@ You are a senior Android engineer. Build a complete, working Android app called 
 
 ## 8. Extra features to include (recommended)
 - Sleep timer, playback speed, and a simple equalizer (Android `Equalizer` / Media3 audio effects).
-- Import a YouTube playlist by URL into an Akita playlist.
-- Share song link, and handle incoming YouTube links via intent filter to play in Akita.
+- Import a YouTube playlist by URL into an Akitafy playlist.
+- Share song link, and handle incoming YouTube links via intent filter to play in Akitafy.
 - Home screen with "Recently played", "Made for you" (based on liked songs and history, using related-video lookups from the extractor), and trending music.
 - Backup and restore the library (playlists, likes) to a JSON file.
 - Settings: audio quality (low/normal/high), download quality, API key, theme.
@@ -62,7 +62,7 @@ You are a senior Android engineer. Build a complete, working Android app called 
 - Provide a `README.md` with build/run instructions and a short section on the architecture.
 
 ## 10. Legal notice (include in README and an in-app About screen)
-Akita is a personal, non-commercial project. Streaming and downloading from YouTube outside its official apps may violate YouTube's Terms of Service, and the app is not intended for Play Store distribution. Distribute only as a sideloaded APK for personal use.
+Akitafy is a personal, non-commercial project. Streaming and downloading from YouTube outside its official apps may violate YouTube's Terms of Service, and the app is not intended for Play Store distribution. Distribute only as a sideloaded APK for personal use.
 
 ## Phases (finish each fully before the next)
 1. Project setup, theme, navigation, Room, DI.

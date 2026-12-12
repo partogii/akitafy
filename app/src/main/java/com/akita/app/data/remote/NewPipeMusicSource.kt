@@ -442,7 +442,7 @@ internal fun Throwable.toAkitaException(): AkitaException = when (this) {
     is java.net.UnknownHostException ->
         AkitaException.NoNetwork(this)
     is ExtractionException ->
-        AkitaException.Extraction(message ?: "YouTube returned something Akita could not read.", this)
+        AkitaException.Extraction(message ?: "YouTube returned something Akitafy could not read.", this)
     is java.io.IOException ->
         AkitaException.NoNetwork(this)
     else ->

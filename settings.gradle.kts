@@ -23,5 +23,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Akita"
+rootProject.name = "Akitafy"
 include(":app")

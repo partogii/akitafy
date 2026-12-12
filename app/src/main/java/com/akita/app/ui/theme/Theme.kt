@@ -16,16 +16,16 @@ import androidx.core.view.WindowCompat
 import com.akita.app.domain.model.ThemeMode
 
 private fun darkScheme(background: Color, surface: Color) = darkColorScheme(
-    primary = AkitaGreen,
-    onPrimary = AkitaInk,
-    primaryContainer = Color(0xFF0C3A22),
-    onPrimaryContainer = Color(0xFFA9F7CE),
+    primary = AkitafyRed,
+    onPrimary = AkitafyCream,
+    primaryContainer = Color(0xFF4A1115),
+    onPrimaryContainer = Color(0xFFF2C6C7),
     secondary = Color(0xFFB9C6BE),
     onSecondary = Color(0xFF16201A),
     secondaryContainer = Surface3,
     onSecondaryContainer = TextPrimary,
-    tertiary = AkitaGreenBright,
-    onTertiary = AkitaInk,
+    tertiary = AkitafyRedBright,
+    onTertiary = AkitafyCream,
     background = background,
     onBackground = TextPrimary,
     surface = surface,
@@ -45,7 +45,7 @@ private fun darkScheme(background: Color, surface: Color) = darkColorScheme(
     onErrorContainer = Color(0xFFFFD9D9),
     inverseSurface = TextPrimary,
     inverseOnSurface = AkitaInk,
-    inversePrimary = AkitaGreenDeep,
+    inversePrimary = AkitafyRedBright,
     scrim = Color.Black,
 )
 
@@ -53,10 +53,10 @@ private val DarkColors = darkScheme(Black, Black)
 private val PureBlackColors = darkScheme(Color.Black, Color.Black)
 
 private val LightColors = lightColorScheme(
-    primary = AkitaGreenDeep,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFC9F5DC),
-    onPrimaryContainer = AkitaInk,
+    primary = AkitafyRed,
+    onPrimary = AkitafyCream,
+    primaryContainer = Color(0xFFF2C6C7),
+    onPrimaryContainer = Color(0xFF3A0D10),
     secondary = Color(0xFF47624F),
     onSecondary = Color.White,
     background = LightBackground,

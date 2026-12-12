@@ -1,7 +1,7 @@
 package com.akita.app.core
 
 /**
- * Extracts a YouTube video id from the many URL shapes users can throw at Akita.
+ * Extracts a YouTube video id from the many URL shapes users can throw at Akitafy.
  * Kept free of Android imports so it can be unit tested.
  */
 object YouTubeLink {

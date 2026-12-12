@@ -2,10 +2,11 @@ package com.akita.app.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Akita palette — original greens on near-black, not Spotify's brand assets.
-val AkitaGreen = Color(0xFF2BE08A)
-val AkitaGreenBright = Color(0xFF5CF0AC)
-val AkitaGreenDeep = Color(0xFF0E8A52)
+// Akitafy palette: burgundy accent on deep-black surfaces.
+val AkitafyRed = Color(0xFF8B1E22)
+val AkitafyRedBright = Color(0xFFB34347)
+val AkitafyRedDeep = Color(0xFF631519)
+val AkitafyCream = Color(0xFFF4EFE7)
 val AkitaInk = Color(0xFF07110C)
 
 val Black = Color(0xFF070908)

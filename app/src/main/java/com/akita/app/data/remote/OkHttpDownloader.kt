@@ -9,7 +9,7 @@ import org.schabi.newpipe.extractor.downloader.Response
 
 /**
  * NewPipeExtractor used to ship its own HTTP stack assumptions; it now asks the host app for a
- * [Downloader]. This is the only networking bridge between Akita and the extractor.
+ * [Downloader]. This is the only networking bridge between Akitafy and the extractor.
  */
 internal class OkHttpDownloader(
     private val client: OkHttpClient,

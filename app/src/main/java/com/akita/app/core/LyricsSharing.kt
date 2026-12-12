@@ -100,7 +100,7 @@ suspend fun Context.createLyricsShareImage(song: Song, lines: List<LyricLine>) =
             color = Color.rgb(169, 247, 206)
             textSize = 26f
         }
-        canvas.drawText("Shared from Akita", 74f, SHARE_HEIGHT - 62f, footerPaint)
+        canvas.drawText("Shared from Akitafy", 74f, SHARE_HEIGHT - 62f, footerPaint)
 
         val directory = File(cacheDir, "shared-lyrics").apply { mkdirs() }
         val output = File(directory, "akita-lyrics-${System.currentTimeMillis()}.png")
@@ -113,7 +113,7 @@ fun Context.shareLyricsImage(imageUri: android.net.Uri, song: Song) {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, imageUri)
         putExtra(Intent.EXTRA_TITLE, "${song.title} lyrics")
-        clipData = ClipData.newRawUri("Akita lyrics", imageUri)
+        clipData = ClipData.newRawUri("Akitafy lyrics", imageUri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     startActivity(Intent.createChooser(intent, "Share lyrics"))

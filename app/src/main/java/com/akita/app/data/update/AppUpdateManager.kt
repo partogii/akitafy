@@ -107,7 +107,7 @@ class AppUpdateManager @Inject constructor(
                         isChecking = false,
                         available = null,
                         downloadedApk = null,
-                        message = "Akita is up to date.",
+                        message = "Akitafy is up to date.",
                     )
                 }
                 return@withLock
@@ -151,7 +151,7 @@ class AppUpdateManager @Inject constructor(
                 !activity.packageManager.canRequestPackageInstalls()
             ) {
                 _state.update {
-                    it.copy(message = "Allow Akita to install updates, then tap Install update again.")
+                    it.copy(message = "Allow Akitafy to install updates, then tap Install update again.")
                 }
                 activity.startActivity(
                     Intent(
@@ -194,7 +194,7 @@ class AppUpdateManager @Inject constructor(
             .url(LATEST_RELEASE_URL)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "Akita-Android")
+            .header("User-Agent", "Akitafy-Android")
             .get()
             .build()
 
@@ -213,7 +213,7 @@ class AppUpdateManager @Inject constructor(
 
         val request = Request.Builder()
             .url(info.apkUrl)
-            .header("User-Agent", "Akita-Android")
+            .header("User-Agent", "Akitafy-Android")
             .get()
             .build()
         val directory = File(context.cacheDir, UPDATE_DIRECTORY)
@@ -254,7 +254,7 @@ class AppUpdateManager @Inject constructor(
         val archive = packageManager.getPackageArchiveInfo(apk.absolutePath, signatureFlags)
             ?: throw IOException("The downloaded file is not a valid APK.")
         if (archive.packageName != context.packageName) {
-            throw IOException("The update APK belongs to a different Akita package.")
+            throw IOException("The update APK belongs to a different Akitafy package.")
         }
 
         val installed = packageManager.getPackageInfoCompat(context.packageName, signatureFlags)

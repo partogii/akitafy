@@ -60,7 +60,7 @@ class BackupRepositoryImpl @Inject constructor(
             BackupPayload.serializer(),
             json,
         )
-        require(payload.format == "akita-backup") { "This file is not an Akita backup." }
+        require(payload.format == "akita-backup") { "This file is not an Akitafy backup." }
 
         payload.likedSongs.forEach { song ->
             libraryRepository.setLiked(song, true)

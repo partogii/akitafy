@@ -44,7 +44,7 @@ class AkitaApplication : Application(), Configuration.Provider {
                 DownloadWorker.CHANNEL_ID,
                 "Downloads",
                 NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Akita download progress" }
+            ).apply { description = "Akitafy download progress" }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
     }

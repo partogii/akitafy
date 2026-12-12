@@ -1,9 +1,9 @@
-# Akita
+# Akitafy
 
-Akita is a personal, offline-first music player for Android. It uses **YouTube as the catalog** — search, browse and stream audio through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), with optional YouTube Data API v3 search as a fallback. Your library, playlists, downloads and settings live on the device. No account, no ads, no tracking.
+Akitafy is a personal, offline-first music player for Android. It uses **YouTube as the catalog** — search, browse and stream audio through [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), with optional YouTube Data API v3 search as a fallback. Your library, playlists, downloads and settings live on the device. No account, no ads, no tracking.
 
 <p align="center">
-  <b>Green / black · Material 3 · Jetpack Compose · Media3</b>
+  <b>Burgundy / black · Material 3 · Jetpack Compose · Media3</b>
 </p>
 
 ## Features
@@ -66,7 +66,7 @@ The UI only depends on interfaces in `domain/`. `MusicSource` is the catalog abs
 
 ## Legal
 
-Akita is a personal project and is **not affiliated with, endorsed by, or sponsored by YouTube or Google**.
+Akitafy is a personal project and is **not affiliated with, endorsed by, or sponsored by YouTube or Google**.
 
 - It does not host, store or redistribute any audio. Audio is streamed directly from YouTube's servers, or downloaded by you for your own personal offline listening.
 - Downloading content may violate YouTube's Terms of Service in your country. **You are responsible for how you use this app.** Only download content you have the right to.

@@ -1,5 +1,6 @@
 package com.akita.app.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,7 +18,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pets
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,12 +43,14 @@ import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.size.Size
+import com.akita.app.R
 import com.akita.app.domain.model.Song
-import com.akita.app.ui.theme.AkitaGreen
+import com.akita.app.ui.theme.AkitafyRed
+import com.akita.app.ui.theme.AkitafyRedBright
 import com.akita.app.ui.theme.Surface2
 
 @Composable
-fun AkitaWordmark(
+fun AkitafyWordmark(
     modifier: Modifier = Modifier,
     showIcon: Boolean = true,
 ) {
@@ -55,21 +59,20 @@ fun AkitaWordmark(
             Box(
                 modifier = Modifier
                     .size(30.dp)
-                    .clip(CircleShape)
-                    .background(AkitaGreen),
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(AkitafyRed),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Pets,
+                Image(
+                    painter = painterResource(R.drawable.ic_akitafy_mark),
                     contentDescription = null,
-                    tint = Color(0xFF07110C),
-                    modifier = Modifier.size(19.dp),
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
             Spacer(Modifier.width(9.dp))
         }
         Text(
-            text = "Akita",
+            text = "Akitafy",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Black,
             letterSpacing = (-1).sp,
@@ -221,7 +224,7 @@ fun SongRow(
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.titleSmall,
-                color = if (isCurrent) AkitaGreen else MaterialTheme.colorScheme.onSurface,
+                color = if (isCurrent) AkitafyRedBright else MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

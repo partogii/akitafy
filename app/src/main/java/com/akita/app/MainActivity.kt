@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
                 updateState.available?.let { available ->
                     AlertDialog(
                         onDismissRequest = appUpdateManager::dismissUpdate,
-                        title = { Text("Akita update available") },
+                        title = { Text("Akitafy update available") },
                         text = {
                             androidx.compose.foundation.layout.Column {
                                 Text("Version ${available.version} is ready.")

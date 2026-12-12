@@ -55,7 +55,7 @@ import coil.compose.AsyncImage
 import com.akita.app.core.openInBrave
 import com.akita.app.core.shareSong
 import com.akita.app.domain.model.Song
-import com.akita.app.ui.components.AkitaWordmark
+import com.akita.app.ui.components.AkitafyWordmark
 import com.akita.app.ui.components.CoverArt
 import com.akita.app.ui.components.EmptyState
 import java.io.File
@@ -64,8 +64,8 @@ import com.akita.app.ui.components.SongActionsSheet
 import com.akita.app.ui.components.SongRow
 import com.akita.app.ui.player.PlayerViewModel
 import com.akita.app.ui.screens.settings.SettingsViewModel
-import com.akita.app.ui.theme.AkitaGreen
-import com.akita.app.ui.theme.AkitaInk
+import com.akita.app.ui.theme.AkitafyCream
+import com.akita.app.ui.theme.AkitafyRed
 import java.time.LocalTime
 
 @Composable
@@ -246,7 +246,7 @@ fun HomeScreen(
                 EmptyState(
                     icon = Icons.Rounded.Search,
                     title = "Find your next favourite song",
-                    message = "Akita searches the whole YouTube catalog. Start with an artist, a track or a mood.",
+                    message = "Akitafy searches the whole YouTube catalog. Start with an artist, a track or a mood.",
                     actionLabel = "Search YouTube",
                     onAction = onSearch,
                 )
@@ -302,8 +302,8 @@ private fun HomeHeader(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    0f to Color(0xFF143D28),
-                    0.55f to Color(0xFF0B1A12),
+                    0f to Color(0xFF3A1114),
+                    0.55f to Color(0xFF150A0B),
                     1f to MaterialTheme.colorScheme.background,
                 ),
             )
@@ -311,7 +311,7 @@ private fun HomeHeader(
             .padding(top = 18.dp, bottom = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AkitaWordmark(modifier = Modifier.weight(1f))
+            AkitafyWordmark(modifier = Modifier.weight(1f))
             if (!profilePicturePath.isNullOrBlank()) {
                 AsyncImage(
                     model = File(profilePicturePath),
@@ -358,8 +358,8 @@ private fun HomeHeader(
             QuickTile(
                 label = "Search",
                 icon = Icons.Rounded.Search,
-                container = AkitaGreen,
-                content = AkitaInk,
+                container = AkitafyRed,
+                content = AkitafyCream,
                 onClick = onSearch,
                 modifier = Modifier.weight(1f),
             )

@@ -52,7 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.akita.app.domain.model.DownloadItem
 import com.akita.app.domain.model.DownloadStatus
 import com.akita.app.domain.model.Song
-import com.akita.app.ui.theme.AkitaGreen
+import com.akita.app.ui.theme.AkitafyRedBright
 
 /**
  * Shared bottom sheet for every "…" on a song: queue actions, likes, playlists, downloads,
@@ -127,7 +127,7 @@ fun SongActionsSheet(
             ActionRow(
                 icon = if (liked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 label = if (liked) "Remove from Liked songs" else "Add to Liked songs",
-                tint = if (liked) AkitaGreen else null,
+                tint = if (liked) AkitafyRedBright else null,
             ) {
                 viewModel.toggleLike(song, liked)
                 onDismiss()

@@ -1,6 +1,6 @@
-# Akita — build plan
+# Akitafy — build plan
 
-Akita is a personal Android music player whose catalog is YouTube. Single Gradle module
+Akitafy is a personal Android music player whose catalog is YouTube. Single Gradle module
 (`:app`), package `com.akita.app`, Kotlin + Compose Material 3, minSdk 26, target/compile
 SDK 35.
 
@@ -8,7 +8,7 @@ SDK 35.
 
 | Concern        | Choice |
 |----------------|--------|
-| UI             | Jetpack Compose (BOM), Material 3, custom dark green/black theme |
+| UI             | Jetpack Compose (BOM), Material 3, custom dark burgundy/black theme |
 | Architecture   | MVVM + Clean layers (`domain` / `data` / `ui`), unidirectional flow |
 | DI             | Hilt (KSP) |
 | Async          | Coroutines + Flow |
@@ -66,8 +66,8 @@ requires a new implementation (or a version bump in `gradle/libs.versions.toml`)
   `files/downloads/<songId>/`; Room tracks state/progress; custom covers stored as
   `cover_custom.jpg` and flagged in the entity.
 - **Images**: gallery picks use the Photo Picker (`PickVisualMedia`) — no permissions.
-- **Theme**: dark only by default, deep black surfaces + Akita green (`#1ED760`-adjacent
-  but original, `#2BE08A`), typography with tightened tracking.
+- **Theme**: dark only by default, deep black surfaces + Akitafy burgundy (`#8B1E22`)
+  and warm ivory logo details (`#F4EFE7`), typography with tightened tracking.
 
 ## Phases (each ends with a compiling build + tests + commit)
 

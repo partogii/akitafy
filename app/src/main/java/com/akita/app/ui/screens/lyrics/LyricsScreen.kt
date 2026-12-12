@@ -53,7 +53,7 @@ import com.akita.app.domain.model.LyricLine
 import com.akita.app.domain.util.LrcParser
 import com.akita.app.ui.components.EmptyState
 import com.akita.app.ui.player.PlayerViewModel
-import com.akita.app.ui.theme.AkitaGreen
+import com.akita.app.ui.theme.AkitafyRedBright
 import kotlinx.coroutines.launch
 
 @Composable
@@ -252,7 +252,7 @@ private fun SyncedLyrics(
                         style = if (isActive) MaterialTheme.typography.headlineSmall
                         else MaterialTheme.typography.titleMedium,
                         fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
-                        color = if (isActive) AkitaGreen
+                        color = if (isActive) AkitafyRedBright
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
@@ -392,7 +392,7 @@ private fun OffsetControls(offsetMs: Long, onOffset: (Long) -> Unit, onReset: ()
         Text(
             text = "${if (offsetMs > 0) "+" else ""}${"%.1f".format(offsetMs / 1000.0)}s",
             style = MaterialTheme.typography.labelLarge,
-            color = if (offsetMs == 0L) MaterialTheme.colorScheme.onSurfaceVariant else AkitaGreen,
+            color = if (offsetMs == 0L) MaterialTheme.colorScheme.onSurfaceVariant else AkitafyRedBright,
         )
         TextButton(onClick = { onOffset(500L) }) { Text("+0.5s") }
         Spacer(Modifier.weight(1f))

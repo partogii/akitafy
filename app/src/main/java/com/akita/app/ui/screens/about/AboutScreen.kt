@@ -22,7 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.akita.app.BuildConfig
-import com.akita.app.ui.components.AkitaWordmark
+import com.akita.app.ui.components.AkitafyWordmark
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,7 +52,7 @@ fun AboutScreen(onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Spacer(Modifier.height(8.dp))
-            AkitaWordmark(showIcon = true)
+            AkitafyWordmark(showIcon = true)
             Text(
                 "Version ${BuildConfig.VERSION_NAME}",
                 style = MaterialTheme.typography.bodySmall,
@@ -65,7 +65,7 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             Text("Legal notice", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Akita is a personal, non-commercial project. Streaming and downloading from " +
+                "Akitafy is a personal, non-commercial project. Streaming and downloading from " +
                     "YouTube outside its official apps may violate YouTube's Terms of Service. " +
                     "The app is not intended for Play Store distribution; sideload it for personal use only.",
                 style = MaterialTheme.typography.bodyMedium,

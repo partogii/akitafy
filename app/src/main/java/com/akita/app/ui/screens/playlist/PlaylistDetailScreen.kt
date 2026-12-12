@@ -68,8 +68,6 @@ import com.akita.app.ui.components.PlaylistCover
 import com.akita.app.ui.components.SongActionsSheet
 import com.akita.app.ui.components.SongRow
 import com.akita.app.ui.player.PlayerViewModel
-import com.akita.app.ui.theme.AkitaGreen
-import com.akita.app.ui.theme.AkitaInk
 
 @Composable
 fun PlaylistDetailScreen(
@@ -110,8 +108,8 @@ fun PlaylistDetailScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0xFF16402B),
-                            0.65f to Color(0xFF0C1912),
+                            0f to Color(0xFF321013),
+                            0.65f to Color(0xFF130A0B),
                             1f to MaterialTheme.colorScheme.background,
                         ),
                     )

@@ -56,7 +56,7 @@ class LrclibClient @Inject constructor(
 
         val request = Request.Builder()
             .url(url)
-            .header("User-Agent", "Akita/1.0 (https://github.com/akita-app)")
+            .header("User-Agent", "Akitafy/1.0 (https://github.com/partogii/akitafy)")
             .header("Accept", "application/json")
             .get()
             .build()

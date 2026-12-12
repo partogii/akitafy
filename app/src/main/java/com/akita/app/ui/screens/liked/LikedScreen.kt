@@ -49,8 +49,9 @@ import com.akita.app.ui.components.EmptyState
 import com.akita.app.ui.components.SongActionsSheet
 import com.akita.app.ui.components.SongRow
 import com.akita.app.ui.player.PlayerViewModel
-import com.akita.app.ui.theme.AkitaGreen
-import com.akita.app.ui.theme.AkitaInk
+import com.akita.app.ui.theme.AkitafyCream
+import com.akita.app.ui.theme.AkitafyRed
+import com.akita.app.ui.theme.AkitafyRedDeep
 
 @Composable
 fun LikedScreen(
@@ -147,13 +148,13 @@ private fun LikedHeader(
                 modifier = Modifier
                     .size(112.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(Brush.linearGradient(listOf(AkitaGreen, Color(0xFF0E7A4A)))),
+                    .background(Brush.linearGradient(listOf(AkitafyRed, AkitafyRedDeep))),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     Icons.Rounded.Favorite,
                     contentDescription = null,
-                    tint = AkitaInk,
+                    tint = AkitafyCream,
                     modifier = Modifier.size(54.dp),
                 )
             }

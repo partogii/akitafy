@@ -360,7 +360,7 @@ fun SettingsScreen(
             SettingRow(
                 icon = Icons.Rounded.FileDownload,
                 title = "Restore library",
-                subtitle = "Merge an Akita JSON backup into this library",
+                subtitle = "Merge an Akitafy JSON backup into this library",
                 onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
             )
         }
@@ -379,7 +379,7 @@ fun SettingsScreen(
         item {
             SwitchRow(
                 title = "Check for updates automatically",
-                subtitle = "Check GitHub when Akita opens. Turn off to stay on this version.",
+                subtitle = "Check GitHub when Akitafy opens. Turn off to stay on this version.",
                 checked = settings.autoUpdateEnabled,
                 onCheckedChange = viewModel::setAutoUpdateEnabled,
             )
@@ -396,7 +396,7 @@ fun SettingsScreen(
                     availableUpdate != null -> "Version ${availableUpdate.version} is available"
                     updateError != null -> updateError
                     updateMessage != null -> updateMessage
-                    else -> "Check the latest Akita release"
+                    else -> "Check the latest Akitafy release"
                 },
                 onClick = onCheckForUpdates,
             )
@@ -406,14 +406,14 @@ fun SettingsScreen(
         item {
             SettingRow(
                 icon = Icons.Rounded.Info,
-                title = "About Akita",
+                title = "About Akitafy",
                 subtitle = "Version ${BuildConfig.VERSION_NAME} · legal notice",
                 onClick = onOpenAbout,
             )
         }
         item {
             Text(
-                text = "Akita is a personal project. Catalog and audio come from YouTube.",
+                text = "Akitafy is a personal project. Catalog and audio come from YouTube.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
@@ -438,7 +438,7 @@ fun SettingsScreen(
     if (showApiKeyDialog) {
         ApiKeyDialog(
             title = "YouTube Data API key",
-            description = "Stored privately on this device. Without a key, Akita uses NewPipeExtractor, " +
+            description = "Stored privately on this device. Without a key, Akitafy uses NewPipeExtractor, " +
                 "which needs no key at all.",
             currentKey = settings.apiKey,
             onDismiss = { showApiKeyDialog = false },
