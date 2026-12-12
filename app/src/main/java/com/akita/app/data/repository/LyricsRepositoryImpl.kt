@@ -45,7 +45,13 @@ class LyricsRepositoryImpl @Inject constructor(
     override suspend fun getLyrics(song: Song, forceRefresh: Boolean): Lyrics =
         withContext(Dispatchers.IO) {
             songDao.upsert(song.toEntity())
-            val cached = lyricsDao.get(song.id)
+            var cached = lyricsDao.get(song.id)
+            if (cached != null && cached.toDomain().hasAnyLyrics &&
+                !LyricsCandidateSelector.matches(song, cached.matchedTitle, cached.matchedArtist)
+            ) {
+                lyricsDao.delete(song.id)
+                cached = null
+            }
             val targetLanguage = Locale.getDefault().toLanguageTag().ifBlank { "en" }
             if (!forceRefresh && cached != null && cached.translationLanguage == targetLanguage) {
                 return@withContext cached.toDomain().copy(songId = song.id)
@@ -65,9 +71,25 @@ class LyricsRepositoryImpl @Inject constructor(
             } catch (notFound: AkitaException.NotFound) {
                 val apiKey = settingsRepository.settings.first().geniusApiKey
                 val genius = if (apiKey.isNotBlank()) {
-                    runCatching { geniusClient.findLyrics(song, apiKey).copy(source = "Genius") }.getOrNull()
+                    runCatching { geniusClient.findLyrics(song, apiKey).copy(source = "Genius") }
+                        .getOrNull()
+                        ?.takeIf { lyrics ->
+                            LyricsCandidateSelector.matches(song, lyrics.matchedTitle, lyrics.matchedArtist) &&
+                                LyricsCandidateSelector.hasUsableLyrics(lyrics.plainText)
+                        }
+                        ?.let { lyrics ->
+                            lyrics.copy(plainText = LyricsCandidateSelector.cleanLyrics(lyrics.plainText))
+                        }
                 } else null
-                genius ?: runCatching { azLyricsClient.findLyrics(song).copy(source = "AZLyrics") }.getOrNull()
+                genius ?: runCatching { azLyricsClient.findLyrics(song).copy(source = "AZLyrics") }
+                    .getOrNull()
+                    ?.takeIf { lyrics ->
+                        LyricsCandidateSelector.matches(song, lyrics.matchedTitle, lyrics.matchedArtist) &&
+                            LyricsCandidateSelector.hasUsableLyrics(lyrics.plainText)
+                    }
+                    ?.let { lyrics ->
+                        lyrics.copy(plainText = LyricsCandidateSelector.cleanLyrics(lyrics.plainText))
+                    }
                     ?: Lyrics.unavailable(song.id)
             } catch (error: Throwable) {
                 cached?.let { return@withContext it.toDomain().copy(songId = song.id) }

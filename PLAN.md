@@ -19,7 +19,7 @@ SDK 35.
 | Settings       | DataStore Preferences |
 | Images         | Coil + Palette (dynamic blurred background) |
 | Downloads      | WorkManager (foreground worker) + OkHttp, private app storage |
-| Lyrics         | LRCLIB (synced LRC → plain → unavailable), cached in Room |
+| Lyrics         | LRCLIB first, optional Genius + AZLyrics fallbacks, matched and cached in Room |
 | Tests          | JUnit4, kotlinx-coroutines-test, fakes (no Android deps in domain tests) |
 
 ## Package layout

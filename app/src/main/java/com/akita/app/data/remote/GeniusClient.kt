@@ -1,12 +1,15 @@
 package com.akita.app.data.remote
 
 import com.akita.app.core.AkitaException
+import com.akita.app.data.repository.LyricsCandidateSelector
 import com.akita.app.domain.model.Lyrics
 import com.akita.app.domain.model.Song
 import com.akita.app.domain.util.TitleCleaner
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import javax.inject.Inject
@@ -16,6 +19,8 @@ import javax.inject.Singleton
 class GeniusClient @Inject constructor(
     private val client: OkHttpClient,
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     suspend fun findLyrics(song: Song, apiKey: String): Lyrics = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) throw AkitaException.NotFound("Lyrics")
         val (artist, title) = TitleCleaner.splitArtistTitle(song.title, song.artist)
@@ -27,7 +32,14 @@ class GeniusClient @Inject constructor(
             if (!response.isSuccessful) throw AkitaException.Http(response.code)
             response.body?.string().orEmpty()
         }
-        val songUrl = Regex("\"url\":\\s*\"(https://genius.com/[^\"]+)\"").find(searchBody)?.groupValues?.get(1)
+        val result = runCatching {
+            json.decodeFromString<GeniusSearchResponse>(searchBody).response.hits
+                .map { it.result }
+                .firstOrNull { candidate ->
+                    LyricsCandidateSelector.matches(song, candidate.title, candidate.primaryArtist.name)
+                }
+        }.getOrNull() ?: throw AkitaException.NotFound("Lyrics")
+        val songUrl = result.url.takeIf { it.startsWith("https://genius.com/") }
             ?: throw AkitaException.NotFound("Lyrics")
         val html = client.newCall(Request.Builder().url(songUrl).get().build()).execute().use { response ->
             if (!response.isSuccessful) throw AkitaException.Http(response.code)
@@ -37,8 +49,8 @@ class GeniusClient @Inject constructor(
         Lyrics(
             songId = "",
             plainText = lyrics,
-            matchedTitle = title,
-            matchedArtist = artist,
+            matchedTitle = result.title,
+            matchedArtist = result.primaryArtist.name,
         )
     }
 
@@ -61,4 +73,31 @@ class GeniusClient @Inject constructor(
             .replace("&#39;", "'")
             .replace("&quot;", "\"")
             .trim()
+
+    @Serializable
+    private data class GeniusSearchResponse(
+        val response: GeniusSearchData = GeniusSearchData(),
+    )
+
+    @Serializable
+    private data class GeniusSearchData(
+        val hits: List<GeniusHit> = emptyList(),
+    )
+
+    @Serializable
+    private data class GeniusHit(
+        val result: GeniusResult = GeniusResult(),
+    )
+
+    @Serializable
+    private data class GeniusResult(
+        val title: String = "",
+        val url: String = "",
+        @SerialName("primary_artist") val primaryArtist: GeniusArtist = GeniusArtist(),
+    )
+
+    @Serializable
+    private data class GeniusArtist(
+        val name: String = "",
+    )
 }

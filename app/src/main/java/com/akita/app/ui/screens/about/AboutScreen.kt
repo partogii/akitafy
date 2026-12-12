@@ -60,7 +60,7 @@ fun AboutScreen(onBack: () -> Unit) {
             )
             Text(
                 "A personal, ad-free music player for your own enjoyment. Catalog and audio " +
-                    "streams come from YouTube; time-synced lyrics come from LRCLIB.",
+                    "streams come from YouTube; lyrics are matched from LRCLIB, Genius, or AZLyrics.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Text("Legal notice", style = MaterialTheme.typography.titleMedium)
@@ -74,7 +74,8 @@ fun AboutScreen(onBack: () -> Unit) {
             Text("Open source", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Playback uses AndroidX Media3. Metadata, search and stream extraction use " +
-                    "NewPipeExtractor. Lyrics are provided by LRCLIB. Both are used under their " +
+                    "NewPipeExtractor. Lyrics may come from LRCLIB, Genius, or AZLyrics. These " +
+                    "services are used under their " +
                     "respective licenses.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
